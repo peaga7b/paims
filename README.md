@@ -5,7 +5,8 @@ Treino de mira estilo Aim Lab para CS2, nativo para Windows (C + raylib).
 - Modos: Gridshot, Sixshot, Microgrid, Microshot, Headshot e Tracking
 - Sensibilidade igual à do CS2 (0,022°/count), raw input e FPS sem limite
 - Treino rápido de 30 min, progresso e recordes
-- Teste de sens: A x B às cegas, em blocos intercalados (A B B A), com decisão somando 2 dias
+- Teste de sens: A x B às cegas, ~7 min em blocos intercalados (A B B A), com decisão somando 2 dias
+- Tela cheia sem borda (Alt+Tab funciona); F11 ou Alt+Enter alterna pra janela
 - Importa o código de mira do CS2
 
 ## Baixar

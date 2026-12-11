@@ -7,7 +7,7 @@
 #include <string.h>
 #include <time.h>
 #include "updater.h"
-#define APPVER "3.3.0"
+#define APPVER "3.4.0"
 
 #define D2R 0.017453292f
 #define R2D 57.29578f
@@ -178,7 +178,7 @@ static void DrawX(float cx,float cy,float s,float zoom){
 
 /* ---------- jogo ---------- */
 enum{S_MENU,S_COUNT,S_PLAY,S_PAUSE,S_RESULT,S_PLDONE,S_TESTDONE};
-static int state=S_MENU,mode=0,quit=0,page=0,progMode=0;
+static int state=S_MENU,mode=0,quit=0,page=0,progMode=0,progView=0;
 static float yaw=0,pitch=2;
 typedef struct{float y,p,rA,d;int cell;}Tgt;static Tgt tg[8];static int nt;
 typedef struct{double t;float x,y;}PS;static PS path[MAXP];static int np;
@@ -203,7 +203,7 @@ static void SpawnHead(void){float y;int n=0;do y=(Rnd()*2-1)*30;while(fabsf(y-ya
 static void ResetPath(void){np=0;path[np++]=(PS){GetTime(),yaw,pitch};}
 static void Setup(void){nt=0;yaw=0;pitch=mode==5?0:2;hits=shots=0;nttk=0;nfl=0;onTime=totTime=0;tLeft=blockDur;nshot=0;on8=tot8=0;nlead=0;sumVC=sumVT=0;trev=-1;prevYawT=0;bodyShots=0;pitchDev=0;
  if(mode==0||mode==4)for(int i=0;i<3;i++)SpawnGrid(-1);else if(mode==1)for(int i=0;i<6;i++)SpawnSix();else if(mode==2)AddT(3,4,.55f,-1,RDIST);
- else if(mode==5)SpawnHead();else{AddT(0,3,1.4f,-1,RDIST);tv=35;tdir=1;tnext=.8f;tpy=0;}ResetPath();}
+ else if(mode==5)SpawnHead();else{AddT(0,3,2.0f,-1,RDIST);tv=24;tdir=1;tnext=1.0f;tpy=0;}ResetPath();}
 
 /* onde o primeiro movimento (balístico) parou em relação ao alvo */
 static void AnalyzeFlick(float tx,float ty,float r){
@@ -231,8 +231,8 @@ static void Shoot(void){shots++;int bi=-1;float bd=1e9f;
   int cell=tg[bi].cell;tg[bi]=tg[--nt];if(mode==0||mode==4)SpawnGrid(cell);else if(mode==1)SpawnSix();else if(mode==5)SpawnHead();else SpawnMicro();}
  else{if(mode==5&&bi>=0&&OnBody(&tg[bi]))bodyShots++;if(audioOK)PlaySound(sMiss);}}
 static void StepTrack(float dt,double now){Tgt*t=&tg[0];tnext-=dt;
- if(tnext<=0||fabsf(t->y+tv*tdir*dt)>24){tdir=-tdir;tv=25+Rnd()*30;tnext=.35f+Rnd()*1.1f;trev=now;}
- float vT=tv*tdir;t->y+=vT*dt;tpy+=dt;t->p=3+sinf(tpy*1.3f)*3;
+ if(tnext<=0||fabsf(t->y+tv*tdir*dt)>24){tdir=-tdir;tv=16+Rnd()*22;tnext=.6f+Rnd()*1.2f;trev=now;}
+ float vT=tv*tdir;t->y+=vT*dt;tpy+=dt;t->p=3+sinf(tpy*1.1f)*1.5f;
  onT=Ang(yaw,pitch,t->y,t->p)<=t->rA;totTime+=dt;if(onT)onTime+=dt;if(now-startT>=8){tot8+=dt;if(onT)on8+=dt;}
  float dyaw=yaw-prevYawT;prevYawT=yaw;
  if(now-trev>.28&&now-startT>.5){float sg=vT>0?1.f:-1.f;sumVC+=dyaw*sg;sumVT+=fabsf(vT)*dt;if(nlead<MAXL)lead[nlead++]=(yaw-t->y)*sg/fabsf(vT)*1000;}}
@@ -272,34 +272,34 @@ static void AlertLine(char*o,int n){Al a=GetAlert();int d=AlertDir();
  else if(d>0)snprintf(o,n,"%d das últimas 8 sessões indicam sens baixa. Vale um Teste de sens com uma mais alta.",a.lo);
  else snprintf(o,n,"Sens %.2f sem sinal de problema nas últimas 8 sessões. Nada a testar agora.",C.sens);}
 
-/* ---------- teste de sens: A x B, cego, ABBA, 16 blocos de 45 s ---------- */
-static const char*TPAT="ABBABAABABBABAAB";
+/* ---------- teste de sens: A x B, cego, ABBA BAAB, 8 blocos de 45 s ---------- */
+static const char*TPAT="ABBABAAB";
 static int tIdx,tLab1A,tPM[8],tResM[8],tResN,tModeN[NM],tPick=-1;static float tA,tB,tBm[16],tRes[8],tMean,tLo,tHi,tModeD[NM];
 static float TBlockSens(int i){return i<0?tA:(TPAT[i]=='A'?tA:tB);}
-static int TBlockMode(int i){return i==-2?0:i==-1?3:tPM[i/2];}
+static int TBlockMode(int i){return i<0?0:tPM[i/2];}
 static int TBlockIsA(int i){return i<0||TPAT[i]=='A';}
 static const char*TLabel(int i){if(i<0)return "Aquecimento";return TBlockIsA(i)==tLab1A?"Sens 1":"Sens 2";}
-static void TestStartBlock(void){mode=TBlockMode(tIdx);playSens=TBlockSens(tIdx);blockDur=tIdx<0?60:45;Setup();state=S_COUNT;tCount=tIdx==-2?3:4;DisableCursor();skipF=3;}
-static void StartTest(float B){tA=C.sens;tB=B;testOn=1;tIdx=-2;tLab1A=rand()%2;int b[4]={4,1,5,3};
- for(int i=3;i>0;i--){int j=rand()%(i+1),t=b[i];b[i]=b[j];b[j]=t;}for(int p=0;p<8;p++)tPM[p]=b[p%4];TestStartBlock();}
+static void TestStartBlock(void){mode=TBlockMode(tIdx);playSens=TBlockSens(tIdx);blockDur=tIdx<0?60:45;Setup();state=S_COUNT;tCount=tIdx<0?3:4;DisableCursor();skipF=3;}
+static void StartTest(float B){tA=C.sens;tB=B;testOn=1;tIdx=-1;tLab1A=rand()%2;int b[4]={4,1,5,3};
+ for(int i=3;i>0;i--){int j=rand()%(i+1),t=b[i];b[i]=b[j];b[j]=t;}for(int p=0;p<4;p++)tPM[p]=b[p];TestStartBlock();}
 static unsigned bseed=12345u;static float BR(void){bseed=bseed*1664525u+1013904223u;return (bseed>>8)/16777216.f;}
 static int bootLoIdx=100,bootHiIdx=1899;
 static void Boot(const float*r,int n,float*mean,float*lo,float*hi){float m=0;for(int i=0;i<n;i++)m+=r[i];m/=n;*mean=m;static float bm[2000];
  for(int b=0;b<2000;b++){float s2=0;for(int i=0;i<n;i++){int k=(int)(BR()*n);if(k>=n)k=n-1;s2+=r[k];}bm[b]=s2/n;}qsort(bm,2000,sizeof(float),cmpf);*lo=bm[bootLoIdx];*hi=bm[bootHiIdx];}
 static void PushTR(TRec r){if(ntr==30){memmove(TR,TR+1,sizeof(TRec)*29);ntr--;}TR[ntr++]=r;}
 static void TestFinish(void){testOn=0;tResN=0;for(int m=0;m<NM;m++){tModeD[m]=0;tModeN[m]=0;}
- for(int p=0;p<8;p++){int i=2*p,j=i+1;float a=TBlockIsA(i)?tBm[i]:tBm[j],b=TBlockIsA(i)?tBm[j]:tBm[i];
+ for(int p=0;p<4;p++){int i=2*p,j=i+1;float a=TBlockIsA(i)?tBm[i]:tBm[j],b=TBlockIsA(i)?tBm[j]:tBm[i];
   if(a>0&&b>0){float r=b/a-1;tRes[tResN]=r;tResM[tResN]=tPM[p];tResN++;tModeD[tPM[p]]+=r;tModeN[tPM[p]]++;}}
- if(tResN>=4){Boot(tRes,tResN,&tMean,&tLo,&tHi);TRec R;memset(&R,0,sizeof R);R.t=(long long)time(NULL);R.A=tA;R.B=tB;R.diff=tMean;R.lo=tLo;R.hi=tHi;R.n=tResN;
+ if(tResN>=3){Boot(tRes,tResN,&tMean,&tLo,&tHi);TRec R;memset(&R,0,sizeof R);R.t=(long long)time(NULL);R.A=tA;R.B=tB;R.diff=tMean;R.lo=tLo;R.hi=tHi;R.n=tResN;
   for(int k=0;k<tResN;k++){R.pr[k]=tRes[k];R.pm[k]=tResM[k];}PushTR(R);}
  playSens=C.sens;state=S_TESTDONE;EnableCursor();SaveCfg();}
-static void TestBlockDone(void){if(tIdx>=0)tBm[tIdx]=mode==3?(tot8>0?(float)(on8/tot8*100):0):CalcTP();tIdx++;if(tIdx>=16)TestFinish();else TestStartBlock();}
+static void TestBlockDone(void){if(tIdx>=0)tBm[tIdx]=mode==3?(tot8>0?(float)(on8/tot8*100):0):CalcTP();tIdx++;if(tIdx>=8)TestFinish();else TestStartBlock();}
 static void TestAbort(void){testOn=0;playSens=C.sens;nt=0;state=S_MENU;EnableCursor();}
 /* decisão juntando dias: troca só se a média >= +3% e a margem de 90% ficar toda acima de 0, em 2+ dias */
 typedef struct{int tests,days,verdict,n;float mean,lo,hi;}Dec;
 static int DayKey(long long t){time_t tt=(time_t)t;struct tm*l=localtime(&tt);return l?l->tm_year*400+l->tm_yday:0;}
 static Dec Decide(float A,float B){Dec d;memset(&d,0,sizeof d);static float pool[64];int n=0,days[8],nd=0;
- for(int i=ntr-1;i>=0&&d.tests<4;i--){TRec*r=&TR[i];if(!SameS(r->A,A)||!SameS(r->B,B))continue;d.tests++;int k=DayKey(r->t),f=0;
+ for(int i=ntr-1;i>=0&&d.tests<6;i--){TRec*r=&TR[i];if(!SameS(r->A,A)||!SameS(r->B,B))continue;d.tests++;int k=DayKey(r->t),f=0;
   for(int j=0;j<nd;j++)if(days[j]==k)f=1;if(!f&&nd<8)days[nd++]=k;for(int q=0;q<r->n&&n<64;q++)pool[n++]=r->pr[q];}
  d.days=nd;d.n=n;if(n<4)return d;Boot(pool,n,&d.mean,&d.lo,&d.hi);
  /* decisão mais rígida que a margem mostrada: 97,5% unilateral */
@@ -396,6 +396,52 @@ static void Chart(Rectangle r,int m){
  #undef XX
  #undef YY
 }
+/* throughput (ou % na mira no Tracking) agrupado por sens: média e margem de 90% de cada sens */
+typedef struct{float sens,mean,lo,hi;int n;long long last;}SGrp;
+static void SensChart(Rectangle r,int m){
+ DrawRectangleRounded(r,.03f,8,CARD);
+ SGrp g[64];int ng=0;static float sum2[64];
+ for(int i=0;i<ns;i++){Sess*s=&SS[i];if(s->mode!=m)continue;float v=m==3?s->score:s->tp;if(v<=0)continue;
+  int k=-1;for(int j=0;j<ng;j++)if(SameS(g[j].sens,s->sens)){k=j;break;}
+  if(k<0){if(ng==64)continue;k=ng++;g[k]=(SGrp){s->sens,0,0,0,0,0};sum2[k]=0;}
+  g[k].mean+=v;sum2[k]+=v*v;g[k].n++;g[k].last=s->t;}
+ if(!ng){Txt(m==3?"Jogue Tracking pra ver o resultado por sens.":"Sem throughput medido ainda neste modo.",r.x+30*U,r.y+r.height/2-12*U,22*U,MUTE);return;}
+ for(int k=0;k<ng;k++){float n=(float)g[k].n,mu=g[k].mean/n;g[k].mean=mu;float var=g[k].n>1?fmaxf(0,(sum2[k]-n*mu*mu)/(n-1)):0,e=g[k].n>1?1.645f*sqrtf(var/n):0;g[k].lo=mu-e;g[k].hi=mu+e;}
+ /* fica com as 8 sens mais jogadas, em ordem crescente */
+ for(int a=0;a<ng;a++)for(int b=a+1;b<ng;b++)if(g[b].n>g[a].n){SGrp t=g[a];g[a]=g[b];g[b]=t;}if(ng>8)ng=8;
+ for(int a=0;a<ng;a++)for(int b=a+1;b<ng;b++)if(g[b].sens<g[a].sens){SGrp t=g[a];g[a]=g[b];g[b]=t;}
+ int cur=-1;for(int k=0;k<ng;k++)if(SameS(g[k].sens,C.sens))cur=k;
+ float mn=g[0].lo,mx=g[0].hi;for(int k=0;k<ng;k++){if(g[k].lo<mn)mn=g[k].lo;if(g[k].hi>mx)mx=g[k].hi;}
+ float pad=(mx-mn)*.2f+(m==3?3:.15f);mn-=pad;mx+=pad;if(mn<0)mn=0;
+ Rectangle p={r.x+80*U,r.y+56*U,r.width-110*U,r.height-160*U};
+ #define VS(v) (m==3?TextFormat("%d%%",(int)roundf(v)):TextFormat("%.2f",v))
+ #define YY(val) (p.y+p.height*(1-((val)-mn)/(mx-mn)))
+ for(int q=0;q<=4;q++){float val=mn+(mx-mn)*q/4,y=p.y+p.height*(1-(float)q/4);DrawLineEx((Vector2){p.x,y},(Vector2){p.x+p.width,y},1,LINEC);
+  const char*t=VS(val);Txt(t,p.x-14*U-TW(t,18*U),y-9*U,18*U,MUTE);}
+ Txt(m==3?"% na mira por sens · barra = margem de 90%":"throughput (bits/s) por sens · barra = margem de 90%",p.x,r.y+14*U,17*U,MUTE);
+ float slot=p.width/ng;int hov=-1;
+ for(int k=0;k<ng;k++){float x=p.x+slot*(k+.5f);SGrp*s=&g[k];Color c=k==cur?BLU2:(Color){90,140,200,255};
+  if(CheckCollisionPointRec(M,(Rectangle){x-slot/2,p.y,slot,p.height+70*U}))hov=k;
+  if(hov==k)DrawRectangleRec((Rectangle){x-slot/2+4*U,p.y,slot-8*U,p.height},(Color){124,196,255,18});
+  if(s->n>1){DrawLineEx((Vector2){x,YY(s->hi)},(Vector2){x,YY(s->lo)},10*U,(Color){c.r,c.g,c.b,90});
+   DrawLineEx((Vector2){x-10*U,YY(s->hi)},(Vector2){x+10*U,YY(s->hi)},2*U,c);DrawLineEx((Vector2){x-10*U,YY(s->lo)},(Vector2){x+10*U,YY(s->lo)},2*U,c);}
+  DrawCircleV((Vector2){x,YY(s->mean)},(k==cur?8:6)*U,c);
+  if(cur>=0&&k!=cur&&g[cur].mean>0){float d=(s->mean/g[cur].mean-1)*100;const char*t=TextFormat("%+.1f%%",d);Txt(t,x+20*U,YY(s->mean)-10*U,18*U,d>=0?BLU2:BAD);}
+  const char*l1=TextFormat("%.2f",s->sens);Txt(l1,x-TW(l1,21*U)/2,p.y+p.height+12*U,21*U,k==cur?INK:MUTE);
+  const char*l2=k==cur?TextFormat("atual · %d",s->n):TextFormat("%d sess.",s->n);Txt(l2,x-TW(l2,16*U)/2,p.y+p.height+40*U,16*U,k==cur?BLU2:MUTE);}
+ Txt("Dias, cansaço e treino também mudam o número. Quem decide a troca é o Teste de sens.",p.x,r.y+r.height-28*U,17*U,MUTE);
+ if(hov>=0){SGrp*s=&g[hov];float x=p.x+slot*(hov+.5f),y=YY(s->mean);
+  /* TextFormat só guarda 4 textos de uma vez: copiar pra buffers próprios */
+  char a1[32],a2[32],a3[32],t1[80],t2[120],t3[64];snprintf(a1,32,"%s",VS(s->mean));snprintf(a2,32,"%s",VS(s->lo));snprintf(a3,32,"%s",VS(s->hi));
+  snprintf(t1,80,"sens %.2f · %s",s->sens,a1);
+  if(s->n>1)snprintf(t2,120,"%d sessões · margem %s a %s",s->n,a2,a3);else snprintf(t2,120,"1 sessão · sem margem");
+  snprintf(t3,64,"última: %s",DateS(s->last));
+  float bw=fmaxf(TW(t1,22*U),fmaxf(TW(t2,17*U),TW(t3,17*U)))+28*U;float bx=x+18*U;if(bx+bw>p.x+p.width)bx=x-18*U-bw;
+  Rectangle b={bx,y-90*U<p.y?y+10*U:y-90*U,bw,86*U};DrawRectangleRounded(b,.2f,8,BG);DrawRectangleRoundedLinesEx(b,.2f,8,1.5f*U,BLU);
+  Txt(t1,b.x+14*U,b.y+8*U,22*U,INK);Txt(t2,b.x+14*U,b.y+38*U,17*U,MUTE);Txt(t3,b.x+14*U,b.y+60*U,17*U,MUTE);}
+ #undef VS
+ #undef YY
+}
 
 /* ---------- páginas ---------- */
 static void H1(const char*t,const char*sub,float x,float y){Txt(t,x,y,44*U,INK);if(sub)Txt(sub,x,y+56*U,21*U,MUTE);}
@@ -437,10 +483,12 @@ static void PageProg(float x,float y,float w,float h){
  H1("Progresso","Recordes, evolução e últimas sessões.",x,y);y+=110*U;
  float cx=x;for(int k=0;k<NM;k++){int i=ORD[k];float bw=TW(MNAME[i],21*U)+36*U;Rectangle r={cx,y,bw,46*U};
   if(Btn(r,MNAME[i],progMode==i?BLU:CARD,INK,21*U))progMode=i;cx+=bw+10*U;}
+ {const char*vl[2]={"Evolução","Por sens"};float rx=x+w;for(int k=1;k>=0;k--){float bw=TW(vl[k],21*U)+36*U;rx-=bw;
+  if(Btn((Rectangle){rx,y,bw,46*U},vl[k],progView==k?BLU:CARD,INK,21*U))progView=k;rx-=10*U;}}
  y+=64*U;float lw=w*.68f,rw=w-lw-20*U,chh=420*U;
  int m=progMode,cnt=0;float first5=0,last5=0;int nf=0,nl=0;for(int i=0;i<ns;i++)if(SS[i].mode==m){cnt++;if(nf<5){first5+=SS[i].score;nf++;}}
  for(int i=ns-1;i>=0&&nl<5;i--)if(SS[i].mode==m){last5+=SS[i].score;nl++;}
- Chart((Rectangle){x,y,lw,chh},m);
+ if(progView)SensChart((Rectangle){x,y,lw,chh},m);else Chart((Rectangle){x,y,lw,chh},m);
  Rectangle sp={x+lw+20*U,y,rw,chh};Panel(sp);float yy=sp.y+22*U;
  Txt(MNAME[m],sp.x+24*U,yy,26*U,INK);yy+=50*U;
  Txt("Recorde",sp.x+24*U,yy,19*U,MUTE);Txt(best[m]>=0?ScoreS(m,(float)best[m]):"-",sp.x+24*U,yy+24*U,40*U,BLU2);yy+=84*U;
@@ -503,7 +551,7 @@ static void PageTest(float x,float y,float w,float h){
   const char*t1=TextFormat("%.2f",v);Txt(t1,r.x+(ow-TW(t1,28*U))/2,r.y+10*U,28*U,INK);const char*t2=TextFormat("%+d%%",(int)roundf(pc[i]*100));Txt(t2,r.x+(ow-TW(t2,18*U))/2,r.y+46*U,18*U,tPick==i?INK:MUTE);
   if(i==rec){const char*sg="sugerido";Txt(sg,r.x+(ow-TW(sg,16*U))/2,r.y+r.height+6*U,16*U,BLU2);}
   if(hv&&clicked)tPick=i;}
- yy+=112*U;yy+=Wrap("14 min: 2 min de aquecimento + 16 blocos de 45 s. As duas sens se alternam (A B B A) sem dizer qual é qual; os 8 s iniciais de cada bloco não contam.",ix,yy,iw,18*U,MUTE);
+ yy+=112*U;yy+=Wrap("7 min: 1 min de aquecimento + 8 blocos de 45 s. As duas sens se alternam (A B B A) sem dizer qual é qual; os 8 s iniciais de cada bloco não contam. Repita em outro dia: a decisão soma os testes.",ix,yy,iw,18*U,MUTE);
  if(now<lockUntil)Wrap(TextFormat("Você trocou há pouco. O ideal é esperar a adaptação até %s antes de testar de novo.",DayS(lockUntil)),ix,yy+6*U,iw,18*U,BAD);
  float B=roundf(C.sens*(1+pc[tPick])*100)/100;
  if(Btn((Rectangle){ix,l.y+ph-80*U,300*U,56*U},TextFormat("Começar teste (B = %.2f)",B),BLU,WHITE,22*U)){StartTest(B);clicked=0;return;}
@@ -564,7 +612,7 @@ static void PageAim(float x,float y,float w,float h){
 
 static void FakeData(void){srand(7);long long t0=(long long)time(NULL)-86400*12;
  for(int i=0;i<36;i++){int m=i%NM;float sens=i<20?1.0f:.94f;float base=m==3?55:m==0?7000:m==1?5200:m==4?4300:m==5?3900:3800;float sc=base*(1+i*.012f+(Rnd()-.5f)*.12f);if(m==3)sc=fminf(sc,90);
-  sc=roundf(sc);PushSess((Sess){t0+i*30000,totalS++,m,sens,sc,m==3?-1:.8f+Rnd()*.15f,i<20?.94f:1.0f,.8f,300,80});if((int)sc>best[m])best[m]=(int)sc;}
+  sc=roundf(sc);PushSess((Sess){t0+i*30000,totalS++,m,i<12?1.06f:sens,sc,m==3?-1:.8f+Rnd()*.15f,i<20?.94f:1.0f,.8f,300,80,m==3?0:(i<12?3.1f:i<20?3.4f:3.55f)*(1+(Rnd()-.5f)*.14f)});if((int)sc>best[m])best[m]=(int)sc;}
  C.sens=.94f;A.baseSens=1.0f;A.baseStart=0;A.trialSens=.94f;A.trialStart=20;A.phase=3;Verdict();
  PushCh((Change){t0+86400*3,1.1f,1.0f,4,1});A.phase=0;
  for(int i=ns-8;i<ns;i++){SS[i].sig=i%4==0?0:1;SS[i].f=1;SS[i].sens=.94f;}
@@ -574,9 +622,10 @@ static void FakeData(void){srand(7);long long t0=(long long)time(NULL)-86400*12;
 
 int main(void){
  int test=getenv("MIRA_SHOT")!=NULL;
- SetConfigFlags(FLAG_MSAA_4X_HINT|(test?0:FLAG_FULLSCREEN_MODE));
+ /* tela cheia sem borda (Alt+Tab funciona); F11 ou Alt+Enter alterna pra janela */
+ SetConfigFlags(FLAG_MSAA_4X_HINT|FLAG_WINDOW_RESIZABLE);
  if(test)InitWindow(1600,900,"P\xE2\x80\x99" "Aims");
- else{InitWindow(0,0,"P\xE2\x80\x99" "Aims");int mon=GetCurrentMonitor();SetWindowSize(GetMonitorWidth(mon),GetMonitorHeight(mon));}
+ else{InitWindow(1280,720,"P\xE2\x80\x99" "Aims");int mon=GetCurrentMonitor();SetWindowPosition((GetMonitorWidth(mon)-1280)/2,(GetMonitorHeight(mon)-720)/2);ToggleBorderlessWindowed();}
  SetExitKey(0);SetTargetFPS(0);if(!test)UpdStart(APPVER);int updShown=0;
  snprintf(cfgPath,sizeof cfgPath,"%spaims.cfg",GetApplicationDirectory());
  {char old[1024];snprintf(old,sizeof old,"%smiralab.cfg",GetApplicationDirectory());if(!FileExists(cfgPath)&&FileExists(old))rename(old,cfgPath);}if(!test)LoadCfg();else{A.baseSens=C.sens;FakeData();}
@@ -604,7 +653,8 @@ int main(void){
   double now=GetTime();float dt=GetFrameTime();if(dt>.05f)dt=.05f;frameN++;
   int sw=GetScreenWidth(),shh=GetScreenHeight();U=shh/1080.f;if(sw/1920.f<U)U=sw/1920.f;
   M=GetMousePosition();clicked=IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
-  if(IsKeyPressed(KEY_F11))ToggleFullscreen();
+  if(IsKeyPressed(KEY_F11)||((IsKeyDown(KEY_LEFT_ALT)||IsKeyDown(KEY_RIGHT_ALT))&&(IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_KP_ENTER)))){
+   if(state==S_COUNT||state==S_PLAY){state=S_PAUSE;EnableCursor();}ToggleBorderlessWindowed();}
   if(state==S_COUNT||state==S_PLAY){Vector2 d=GetMouseDelta();if(skipF>0){skipF--;d=(Vector2){0,0};}
    float k=.022f*playSens;yaw+=d.x*k;pitch-=d.y*k;if(pitch>89)pitch=89;if(pitch<-89)pitch=-89;
    if(IsKeyPressed(KEY_ESCAPE)||(!IsWindowFocused()&&!test)){state=S_PAUSE;EnableCursor();clicked=0;}}
@@ -636,7 +686,7 @@ int main(void){
    if(mode==3)b=TextFormat("%d%% na mira",totTime>0?(int)(onTime/totTime*100):0);else{b=TextFormat("%d kills",hits);c=shots?TextFormat("%d%%",hits*100/shots):"-";}
    float x=sw/2.f-200*U;Txt(a,x,16*U,fz,INK);Txt(b,x+130*U,16*U,fz,INK);Txt(c,x+340*U,16*U,fz,MUTE);
    if(plOn)Txt(TextFormat("Treino rápido · %d/%d · %s · %02d:%02d",plIdx+1,PLN,PLB[PlBlock(plIdx)],(int)plElapsed/60,(int)plElapsed%60),24*U,16*U,20*U,BLU2);
-   if(testOn)Txt(tIdx<0?TextFormat("Teste de sens · aquecimento %d/2 (sua sens)",tIdx+3):TextFormat("Teste de sens · bloco %d/16 · %s",tIdx+1,TLabel(tIdx)),24*U,16*U,20*U,BLU2);
+   if(testOn)Txt(tIdx<0?"Teste de sens · aquecimento (sua sens)":TextFormat("Teste de sens · bloco %d/8 · %s",tIdx+1,TLabel(tIdx)),24*U,16*U,20*U,BLU2);
    if(state==S_COUNT){const char*t=TextFormat("%d",(int)ceilf(tCount));Txt(t,sw/2.f-TW(t,140*U)/2,shh*.3f,140*U,INK);
     const char*nm=MNAME[mode];Txt(nm,sw/2.f-TW(nm,40*U)/2,shh*.3f+160*U,40*U,BLU2);
     if(testOn&&tIdx>=0){const char*lb=TLabel(tIdx);Txt(lb,sw/2.f-TW(lb,56*U)/2,shh*.3f-90*U,56*U,TBlockIsA(tIdx)==tLab1A?INK:BLU2);
@@ -661,6 +711,7 @@ int main(void){
    {int us=UpdState();const char*ut=us==UPD_CHECKING?"procurando atualização":us==UPD_DOWNLOADING?TextFormat("baixando %s",UpdRemote()):us==UPD_READY?TextFormat("instalando %s",UpdRemote()):us==UPD_LATEST?"atualizado":us==UPD_FAIL?"sem conexão p/ atualizar":"";
     Txt(TextFormat("v%s · %s",APPVER,ut),32*U,shh-230*U,16*U,us==UPD_READY||us==UPD_DOWNLOADING?BLU2:MUTE);
     if(us==UPD_READY){if(updShown>2){SaveCfg();if(UpdApplyAndRestart())quit=1;}updShown++;}}
+   Txt("F11: janela / tela cheia",32*U,shh-104*U,15*U,MUTE);
    if(Btn((Rectangle){24*U,shh-80*U,sb-48*U,50*U},"Sair",CARD,INK,22*U))quit=1;
    float cx=sb+48*U,cw=fminf(sw-sb-96*U,1500*U),cy=40*U,ch2=shh-70*U;
    if(page==0)PageTrain(cx,cy,cw,ch2);else if(page==1)PagePlay(cx,cy,cw,ch2);else if(page==2)PageTest(cx,cy,cw,ch2);else if(page==3)PageProg(cx,cy,cw,ch2);else if(page==4)PageSens(cx,cy,cw,ch2);else PageAim(cx,cy,cw,ch2);}
@@ -668,6 +719,7 @@ int main(void){
 
   if(state==S_PAUSE){DrawRectangle(0,0,sw,shh,(Color){0,0,0,120});float W=640*U,h=230*U,x=(sw-W)/2,y=(shh-h)/2;Panel((Rectangle){x,y,W,h});
    Txt("Pausado",x+28*U,y+24*U,34*U,INK);Txt(testOn?"Menu cancela o teste de sens.":plOn?"Menu encerra o treino rápido.":"Continuar trava o mouse de novo.",x+28*U,y+72*U,21*U,MUTE);
+   Txt("F11 ou Alt+Enter: janela / tela cheia · Alt+Tab também funciona",x+28*U,y+104*U,17*U,MUTE);
    if(Btn((Rectangle){x+28*U,y+140*U,190*U,56*U},"Continuar",BLU,WHITE,22*U)){state=S_COUNT;tCount=1;skipF=3;trev=now+1;DisableCursor();}
    else if(Btn((Rectangle){x+232*U,y+140*U,170*U,56*U},"Reiniciar",CARD,INK,22*U)){if(testOn)TestStartBlock();else StartMode(mode);}
    else if(Btn((Rectangle){x+416*U,y+140*U,190*U,56*U},"Menu",CARD,INK,22*U)){nt=0;if(testOn){TestAbort();page=2;}if(plOn)EndPl(0);state=S_MENU;}}
@@ -694,7 +746,7 @@ int main(void){
    float s1=tLab1A?tA:tB,s2=tLab1A?tB:tA;
    Txt(TextFormat("Sens 1 era %.2f%s · Sens 2 era %.2f%s",s1,tLab1A?" (a sua)":"",s2,tLab1A?"":" (a sua)"),x+28*U,y+76*U,22*U,BLU2);
    float yy=y+130*U;
-   if(tResN<4)Wrap("Teste incompleto: poucos blocos com dados. Tente de novo.",x+28*U,yy,W-56*U,22*U,BAD);
+   if(tResN<3)Wrap("Teste incompleto: poucos blocos com dados. Tente de novo.",x+28*U,yy,W-56*U,22*U,BAD);
    else{Txt(TextFormat("B (%.2f) %+.1f%% vs A (%.2f)",tB,tMean*100,tA),x+28*U,yy,34*U,tLo>0?BLU2:(tHi<0?BAD:INK));yy+=48*U;
     Txt(TextFormat("margem de 90%%: %+.1f%% a %+.1f%% · %d pares de blocos",tLo*100,tHi*100,tResN),x+28*U,yy,19*U,MUTE);yy+=36*U;
     CiBar((Rectangle){x+28*U,yy,W-56*U,40*U},tMean,tLo,tHi);yy+=58*U;
@@ -741,8 +793,12 @@ int main(void){
    if(frameN==52)TakeScreenshot("x_sens.png");
    if(frameN==53){StartTest(.85f);tIdx=2;TestStartBlock();}
    if(frameN==56)TakeScreenshot("x_count.png");
-   if(frameN==57){for(int i=0;i<16;i++)tBm[i]=TBlockIsA(i)?3.0f:3.0f*(1.04f+.03f*((i*7)%5-2)/2);tIdx=15;mode=3;TestFinish();}
+   if(frameN==57){for(int i=0;i<8;i++)tBm[i]=TBlockIsA(i)?3.0f:3.0f*(1.04f+.03f*((i*7)%5-2)/2);tIdx=7;mode=3;TestFinish();}
    if(frameN==60)TakeScreenshot("x_done.png");
-   if(frameN==61)break;}
+   if(frameN==61){state=S_MENU;page=3;progMode=0;progView=1;}
+   if(frameN==64)TakeScreenshot("x_sensprog.png");
+   if(frameN==65)progMode=3;
+   if(frameN==68)TakeScreenshot("x_sensprog_track.png");
+   if(frameN==69)break;}
  }
  if(!test)SaveCfg();CloseWindow();return 0;}
