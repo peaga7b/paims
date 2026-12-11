@@ -1,7 +1,7 @@
 GLFW_ICON ICON "res/paims.ico"
 1 VERSIONINFO
-FILEVERSION 3,6,0,0
-PRODUCTVERSION 3,6,0,0
+FILEVERSION 3,7,0,0
+PRODUCTVERSION 3,7,0,0
 FILEOS 0x40004
 FILETYPE 0x1
 BEGIN
@@ -13,8 +13,8 @@ BEGIN
       VALUE "ProductName", L"P\x2019Aims\0"
       VALUE "InternalName", "PAims\0"
       VALUE "OriginalFilename", "PAims.exe\0"
-      VALUE "FileVersion", "3.6\0"
-      VALUE "ProductVersion", "3.6\0"
+      VALUE "FileVersion", "3.7\0"
+      VALUE "ProductVersion", "3.7\0"
     END
   END
   BLOCK "VarFileInfo"

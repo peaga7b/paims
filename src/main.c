@@ -7,7 +7,7 @@
 #include <string.h>
 #include <time.h>
 #include "updater.h"
-#define APPVER "3.6.0"
+#define APPVER "3.7.0"
 
 #define D2R 0.017453292f
 #define R2D 57.29578f
@@ -658,6 +658,21 @@ static void FakeData(void){srand(7);long long t0=(long long)time(NULL)-86400*12;
   TRec r;memset(&r,0,sizeof r);r.t=t0+86400*10;r.A=.94f;r.B=.85f;r.n=8;for(int k=0;k<8;k++){r.pr[k]=pr1[k];r.pm[k]=pm[k];}Boot(r.pr,8,&r.diff,&r.lo,&r.hi);PushTR(r);
   r.t=t0+86400*11;for(int k=0;k<8;k++)r.pr[k]=pr2[k];Boot(r.pr,8,&r.diff,&r.lo,&r.hi);PushTR(r);}PushPl((PlRun){t0+86400*5,24,29.6f,24});PushPl((PlRun){t0+86400*8,13,16.2f,24});PushPl((PlRun){t0+86400*9,4,5.1f,4});PushPl((PlRun){t0+86400*10,8,10.3f,8});}
 
+/* tela de carregamento: logo, mira do usuário, barra e o que está fazendo */
+static float splP;
+static void Splash(float target,const char*msg){
+ int sw=GetScreenWidth(),shh=GetScreenHeight();U=shh/1080.f;if(sw/1920.f<U)U=sw/1920.f;
+ splP+=(target-splP)*.18f;if(target-splP<.002f)splP=target;
+ BeginDrawing();ClearBackground(BG);float cx=sw/2.f,cy=shh/2.f;
+ for(int i=0;i<3;i++){float r=(58+i*30)*U,a=(float)GetTime()*(.4f+i*.25f)*(i%2?-1:1);DrawRing((Vector2){cx,cy-70*U},r-2.5f*U,r,a*R2D,a*R2D+90,32,(Color){47,129,247,(unsigned char)(170-i*45)});}
+ DrawX(floorf(cx),floorf(cy-70*U),shh/(float)C.xref,3);
+ float fz=110*U;const char*p1="P\xE2\x80\x99";float w1=TW(p1,fz),w=w1+TW("Aims",fz);Txt(p1,cx-w/2,cy+60*U,fz,INK);Txt("Aims",cx-w/2+w1,cy+60*U,fz,BLU);
+ const char*tg="Treino de mira para CS2";Txt(tg,cx-TW(tg,24*U)/2,cy+190*U,24*U,MUTE);
+ Rectangle b={cx-240*U,cy+260*U,480*U,6*U};DrawRectangleRounded(b,1,8,CARD);DrawRectangleRounded((Rectangle){b.x,b.y,fmaxf(b.height,b.width*splP),b.height},1,8,BLU);
+ Txt(msg,cx-TW(msg,18*U)/2,cy+282*U,18*U,MUTE);
+ const char*v=TextFormat("v%s",APPVER);Txt(v,sw-TW(v,16*U)-24*U,shh-40*U,16*U,(Color){60,72,90,255});
+ EndDrawing();}
+
 int main(void){
  int test=getenv("MIRA_SHOT")!=NULL;
  /* tela cheia sem borda (Alt+Tab funciona); F11 ou Alt+Enter alterna pra janela */
@@ -672,9 +687,11 @@ int main(void){
  int cps[300],nc=0;for(int c=32;c<256;c++)cps[nc++]=c;cps[nc++]=0x2019;
  const char*fonts[]={"C:/Windows/Fonts/segoeuib.ttf","C:/Windows/Fonts/arialbd.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"};
  F=GetFontDefault();for(int i=0;i<3;i++)if(FileExists(fonts[i])){F=LoadFontEx(fonts[i],72,cps,nc);SetTextureFilter(F.texture,TEXTURE_FILTER_BILINEAR);break;}
+ Splash(.2f,"Carregando áudio");
  InitAudioDevice();audioOK=IsAudioDeviceReady();
  if(audioOK){for(int k=0;k<2;k++){int n=4410;short*s=malloc(n*2);float fr=k?220:880;for(int i=0;i<n;i++){float env=expf(-i/700.f);s[i]=(short)(sinf(i*fr*6.2832f/44100)*env*7000);}
   Wave w={(unsigned)n,44100,16,1,s};Sound snd=LoadSoundFromWave(w);if(k)sMiss=snd;else sHit=snd;free(s);}}
+ Splash(.45f,"Carregando gráficos");
  const char*vs="#version 330\nin vec3 vertexPosition;in vec3 vertexNormal;uniform mat4 mvp;uniform mat4 matModel;uniform mat4 matNormal;out vec3 fN;out vec3 fP;"
   "void main(){fP=vec3(matModel*vec4(vertexPosition,1.0));fN=normalize(vec3(matNormal*vec4(vertexNormal,0.0)));gl_Position=mvp*vec4(vertexPosition,1.0);}";
  const char*fs="#version 330\nin vec3 fN;in vec3 fP;uniform vec4 colDiffuse;uniform int grid;out vec4 o;"
@@ -685,6 +702,11 @@ int main(void){
  Model room=LoadModelFromMesh(GenMeshCube(80,36,70));room.materials[0].shader=sh;
  Model ball=LoadModelFromMesh(GenMeshSphere(1,32,32));ball.materials[0].shader=sh;
  Model box=LoadModelFromMesh(GenMeshCube(1,1,1));box.materials[0].shader=sh;
+ /* segura a tela de load pelo menos 1,4 s e espera a checagem de atualização (até 3,5 s); qualquer tecla ou clique pula */
+ {int shot=0;while(!WindowShouldClose()){double el=GetTime();int us=test?UPD_LATEST:UpdState();int chk=us==UPD_CHECKING||us==UPD_IDLE;
+  int fin=el>=1.4&&(!chk||el>=3.5);const char*ms=chk&&!fin?"Procurando atualização":us==UPD_DOWNLOADING||us==UPD_READY?TextFormat("Nova versão %s encontrada",UpdRemote()):"Pronto";
+  Splash(fin?1:(chk?.8f:.95f),ms);if(test&&!shot&&el>=.9){TakeScreenshot("w_splash.png");shot=1;}
+  if(fin&&splP>=.995f)break;if(el>.3&&(GetKeyPressed()||IsMouseButtonPressed(MOUSE_BUTTON_LEFT)))break;}}
  Camera3D cam={0};cam.up=(Vector3){0,1,0};cam.fovy=73.74f;cam.projection=CAMERA_PERSPECTIVE;
  int frameN=0;A.phase=0;
 
