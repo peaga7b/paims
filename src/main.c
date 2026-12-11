@@ -7,7 +7,7 @@
 #include <string.h>
 #include <time.h>
 #include "updater.h"
-#define APPVER "3.4.0"
+#define APPVER "3.5.0"
 
 #define D2R 0.017453292f
 #define R2D 57.29578f
@@ -33,7 +33,7 @@ typedef struct{long long t;int id,mode;float sens,score,acc,f,conf,ttk;int kills
 typedef struct{long long t;float A,B,diff,lo,hi;int n;float pr[8];int pm[8];}TRec;
 typedef struct{int phase;float baseSens,trialSens,sugSens;int baseStart,trialStart,cooldown,lastDir,lastKept;float vPerf,vCalB,vCalT;}Adv;
 typedef struct{long long t;float from,to,perf;int kept;}Change;
-typedef struct{long long t;int done;float min;}PlRun;
+typedef struct{long long t;int done;float min;int tot;}PlRun;
 static Cfg C={1.0f,800,0,229,255,255,6,2,1,1080,1,0,0,1};
 static Sess SS[MAXS];static int ns,totalS;
 static Adv A={0};
@@ -48,7 +48,7 @@ static void SaveCfg(void){FILE*f=fopen(cfgPath,"w");if(!f)return;
  fprintf(f,"best");for(int i=0;i<NM;i++)fprintf(f," %d",best[i]);fprintf(f,"\n");
  fprintf(f,"adv %d %f %f %f %d %d %d %d %d %f %f %f %d\n",A.phase,A.baseSens,A.trialSens,A.sugSens,A.baseStart,A.trialStart,A.cooldown,A.lastDir,A.lastKept,A.vPerf,A.vCalB,A.vCalT,totalS);
  for(int i=0;i<nch;i++)fprintf(f,"ch %lld %f %f %f %d\n",CH[i].t,CH[i].from,CH[i].to,CH[i].perf,CH[i].kept);
- for(int i=0;i<npr;i++)fprintf(f,"pl %lld %d %f\n",PR[i].t,PR[i].done,PR[i].min);
+ for(int i=0;i<npr;i++)fprintf(f,"pl %lld %d %f %d\n",PR[i].t,PR[i].done,PR[i].min,PR[i].tot);
  for(int i=0;i<ns;i++){Sess*s=&SS[i];fprintf(f,"s %lld %d %d %f %f %f %f %f %f %d %f %d\n",s->t,s->id,s->mode,s->sens,s->score,s->acc,s->f,s->conf,s->ttk,s->kills,s->tp,s->sig);}
  fprintf(f,"lock %lld %lld\n",lockUntil,decidedT);
  for(int i=0;i<ntr;i++){TRec*r=&TR[i];fprintf(f,"tr %lld %f %f %f %f %f %d",r->t,r->A,r->B,r->diff,r->lo,r->hi,r->n);for(int k=0;k<8;k++)fprintf(f," %f %d",r->pr[k],r->pm[k]);fprintf(f,"\n");}
@@ -60,7 +60,7 @@ static void LoadCfg(void){FILE*f=fopen(cfgPath,"r");if(!f){A.baseSens=C.sens;ret
   else if(!strcmp(tag,"best"))sscanf(r,"%d %d %d %d %d %d",&best[0],&best[1],&best[2],&best[3],&best[4],&best[5]);
   else if(!strcmp(tag,"adv"))sscanf(r,"%d %f %f %f %d %d %d %d %d %f %f %f %d",&A.phase,&A.baseSens,&A.trialSens,&A.sugSens,&A.baseStart,&A.trialStart,&A.cooldown,&A.lastDir,&A.lastKept,&A.vPerf,&A.vCalB,&A.vCalT,&totalS);
   else if(!strcmp(tag,"ch")&&nch<20){if(sscanf(r,"%lld %f %f %f %d",&CH[nch].t,&CH[nch].from,&CH[nch].to,&CH[nch].perf,&CH[nch].kept)==5)nch++;}
-  else if(!strcmp(tag,"pl")&&npr<20){if(sscanf(r,"%lld %d %f",&PR[npr].t,&PR[npr].done,&PR[npr].min)==3)npr++;}
+  else if(!strcmp(tag,"pl")&&npr<20){PR[npr].tot=24;if(sscanf(r,"%lld %d %f %d",&PR[npr].t,&PR[npr].done,&PR[npr].min,&PR[npr].tot)>=3){if(PR[npr].tot<1||PR[npr].tot>24)PR[npr].tot=24;npr++;}}
   else if(!strcmp(tag,"s")&&ns<MAXS){Sess*s=&SS[ns];s->tp=0;s->sig=0;if(sscanf(r,"%lld %d %d %f %f %f %f %f %f %d %f %d",&s->t,&s->id,&s->mode,&s->sens,&s->score,&s->acc,&s->f,&s->conf,&s->ttk,&s->kills,&s->tp,&s->sig)>=10&&s->mode>=0&&s->mode<NM)ns++;}
   else if(!strcmp(tag,"lock"))sscanf(r,"%lld %lld",&lockUntil,&decidedT);
   else if(!strcmp(tag,"tr")&&ntr<30){TRec*q=&TR[ntr];memset(q,0,sizeof *q);int off=0;if(sscanf(r,"%lld %f %f %f %f %f %d%n",&q->t,&q->A,&q->B,&q->diff,&q->lo,&q->hi,&q->n,&off)>=7){const char*p=r+off;for(int k=0;k<8;k++){int o2=0;if(sscanf(p,"%f %d%n",&q->pr[k],&q->pm[k],&o2)<2)break;p+=o2;}if(q->n>8)q->n=8;ntr++;}}}
@@ -240,19 +240,30 @@ static int cmpf(const void*a,const void*b){float x=*(const float*)a,y=*(const fl
 static float Median(float*a,int n){if(!n)return 0;qsort(a,n,sizeof(float),cmpf);return a[n/2];}
 static float ModeAvg(int m,int last,int skipNewest){float s=0;int c=0;for(int i=ns-1-skipNewest;i>=0&&c<last;i--)if(SS[i].mode==m){s+=SS[i].score;c++;}return c?s/c:-1;}
 
-/* ---------- treino rápido (playlist de 30 min) ----------
+/* ---------- playlist: treinos de 5, 10, 15 e 30 min ----------
  aquecimento com alvo grande -> flick -> micro -> rastreio -> pico misturado -> fechamento */
-#define PLN 24
-static const int PL[PLN]={0,3,0,5, 1,5,1,0, 4,2,4,2, 3,3, 1,5,4,0,2,5,3,1, 5,4};
+/* 4 treinos: 5, 10, 15 e 30 min (exercícios de 60 s; minutos = exercícios x 1,25 contando as pausas).
+ bs = início de cada um dos 6 blocos (bloco vazio quando bs[b]==bs[b+1]) */
+typedef struct{const char*tag;int n;int ex[24];int bs[7];}PlDef;
+static const PlDef PLS[4]={
+ {"Super rápido",4,{0,5,4,3},{0,1,2,3,4,4,4}},
+ {"Rápido",8,{0,3, 1,5, 4,2, 3, 5},{0,2,4,6,7,7,8}},
+ {"Médio",12,{0,3,0, 5,1,5, 4,2,4, 3, 5,2},{0,3,6,9,10,10,12}},
+ {"Completo",24,{0,3,0,5, 1,5,1,0, 4,2,4,2, 3,3, 1,5,4,0,2,5,3,1, 5,4},{0,4,8,12,14,22,24}}};
+static int plCur=0;
+#define PLN (PLS[plCur].n)
+#define PL (PLS[plCur].ex)
+#define PLMIN(n) ((n)*5/4)
+#define PLCAP (PLN*75)
 static const char*PLB[6]={"Aquecimento","Flick","Microajuste","Rastreio","Pico","Fechamento"};
 static const char*PLBD[6]={"Alvos grandes e rastreio leve pra soltar o braço.","Velocidade em alvos médios e na linha da cabeça.","Alvos pequenos, cliques curtos e precisos.",
  "Controle contínuo da mira.","Tudo misturado, já aquecido, no seu ritmo máximo.","Cabeça e micro pra fixar a precisão."};
-static const int PLBS[7]={0,4,8,12,14,22,24};
-static int plOn,plIdx,plRec,plDone;static double plElapsed,plAuto;static float plSc[PLN],plBase[NM];
+#define PLBS (PLS[plCur].bs)
+static int plOn,plIdx,plRec,plDone;static double plElapsed,plAuto;static float plSc[24],plBase[NM];
 static int PlBlock(int i){for(int b=0;b<6;b++)if(i<PLBS[b+1])return b;return 5;}
 static void StartMode(int m){mode=m;playSens=C.sens;blockDur=60;Setup();state=S_COUNT;tCount=3;DisableCursor();skipF=3;}
 static void StartPl(void){plOn=1;plIdx=0;plRec=0;plDone=0;plElapsed=0;for(int m=0;m<NM;m++)plBase[m]=ModeAvg(m,10,0);StartMode(PL[0]);}
-static void EndPl(int finished){if(plDone>0)PushPl((PlRun){(long long)time(NULL),plDone,(float)(plElapsed/60)});plOn=0;SaveCfg();state=finished?S_PLDONE:S_MENU;if(!finished)EnableCursor();}
+static void EndPl(int finished){if(plDone>0)PushPl((PlRun){(long long)time(NULL),plDone,(float)(plElapsed/60),PLN});plOn=0;SaveCfg();state=finished?S_PLDONE:S_MENU;if(!finished)EnableCursor();}
 
 
 /* throughput (ISO 9241-411): ID efetivo / tempo médio, largura efetiva = 4,133 x desvio do clique no eixo */
@@ -463,22 +474,31 @@ static void PageTrain(float x,float y,float w,float h){
  if(Btn((Rectangle){s.x+w-244*U,s.y+40*U,220*U,52*U},"Teste de sens",ad?BLU:CARD,ad?WHITE:INK,22*U))page=2;}
 static void PagePlay(float x,float y,float w,float h){
  H1("Playlist","Sequências que passam sozinhas de um exercício pro outro.",x,y);y+=110*U;
- Rectangle c={x,y,w,560*U};Panel(c);float ix=c.x+30*U,iw=w-60*U,yy=c.y+26*U;
- Txt("Treino rápido",ix,yy,40*U,INK);Txt("30 min · 24 exercícios de 60 s",ix+TW("Treino rápido",40*U)+20*U,yy+14*U,21*U,MUTE);
+ {float cw=(w-3*16*U)/4;for(int k=0;k<4;k++){Rectangle r={x+k*(cw+16*U),y,cw,96*U};bool hv=CheckCollisionPointRec(M,r);
+  DrawRectangleRounded(r,.15f,8,plCur==k?(Color){20,40,72,255}:(hv?ColorBrightness(CARD,.08f):CARD));DrawRectangleRoundedLinesEx(r,.15f,8,(plCur==k?2.5f:1.5f)*U,plCur==k?BLU:(hv?BLU2:LINEC));
+  const char*mt=TextFormat("%d min",PLMIN(PLS[k].n));Txt(mt,r.x+22*U,r.y+14*U,38*U,INK);
+  Txt(PLS[k].tag,r.x+22*U,r.y+62*U,19*U,plCur==k?BLU2:MUTE);
+  const char*ne=TextFormat("%d exercícios",PLS[k].n);Txt(ne,r.x+r.width-22*U-TW(ne,17*U),r.y+66*U,17*U,MUTE);
+  if(hv&&clicked){plCur=k;clicked=0;}}}
+ y+=112*U;
+ Rectangle c={x,y,w,540*U};Panel(c);float ix=c.x+30*U,iw=w-60*U,yy=c.y+26*U;
+ {const char*tt=TextFormat("Treino de %d min",PLMIN(PLN));float tw=TW(tt,40*U);Txt(tt,ix,yy,40*U,INK);
+  Txt(TextFormat("%s · %d exercícios de 60 s",PLS[plCur].tag,PLN),ix+tw+20*U,yy+14*U,21*U,MUTE);}
  if(Btn((Rectangle){c.x+w-290*U,yy,260*U,56*U},"Começar treino",BLU,WHITE,23*U)){StartPl();clicked=0;}
  yy+=80*U;float segW=(iw-(PLN-1)*4*U)/PLN;
  for(int i=0;i<PLN;i++){int b=PlBlock(i);Color cc=b==0?(Color){40,70,120,255}:b==1?(Color){47,110,210,255}:b==2?(Color){47,129,247,255}:b==3?(Color){90,160,250,255}:b==4?(Color){124,196,255,255}:(Color){70,100,150,255};
   Rectangle sr={ix+i*(segW+4*U),yy,segW,46*U};DrawRectangleRounded(sr,.25f,6,cc);
   const char*ab=PL[i]==0?"G":PL[i]==1?"6":PL[i]==2?"m":PL[i]==3?"T":PL[i]==4?"mg":"H";Txt(ab,sr.x+(segW-TW(ab,17*U))/2,sr.y+14*U,17*U,BG);}
  Txt("G Gridshot · 6 Sixshot · mg Microgrid · m Microshot · H Headshot · T Tracking",ix,yy+56*U,17*U,MUTE);yy+=100*U;
- float bw=(iw-5*20*U)/6;
- for(int b=0;b<6;b++){float bx=ix+b*(bw+20*U);Txt(PLB[b],bx,yy,23*U,INK);Txt(TextFormat("%d min",PLBS[b+1]-PLBS[b]),bx,yy+32*U,18*U,BLU2);
+ int nb=0;for(int b=0;b<6;b++)if(PLBS[b+1]>PLBS[b])nb++;
+ float bw=(iw-(nb-1)*20*U)/nb;int col=0;
+ for(int b=0;b<6;b++){if(PLBS[b+1]<=PLBS[b])continue;float bx=ix+col*(bw+20*U);col++;Txt(PLB[b],bx,yy,23*U,INK);Txt(TextFormat("%d min",PLBS[b+1]-PLBS[b]),bx,yy+32*U,18*U,BLU2);
   float by=yy+62*U;by+=Wrap(PLBD[b],bx,by,bw,18*U,MUTE)+8*U;
   for(int i=PLBS[b];i<PLBS[b+1];i++){Txt(MNAME[PL[i]],bx,by,18*U,INK);by+=24*U;}}
- y+=580*U;Rectangle hb={x,y,w,fmaxf(160*U,GetScreenHeight()-y-30*U)};Panel(hb);
+ y+=560*U;Rectangle hb={x,y,w,fmaxf(140*U,GetScreenHeight()-y-30*U)};Panel(hb);
  Txt("Últimos treinos",x+24*U,y+20*U,24*U,INK);float ly=y+64*U;if(!npr)Txt("Nenhum ainda.",x+24*U,ly,20*U,MUTE);
- for(int i=npr-1;i>=0&&ly<hb.y+hb.height-30*U;i--){Txt(DateS(PR[i].t),x+24*U,ly,20*U,INK);
-  Txt(TextFormat("%d/%d exercícios · %.0f min",PR[i].done,PLN,PR[i].min),x+240*U,ly,20*U,PR[i].done>=PLN?BLU2:MUTE);ly+=34*U;}}
+ for(int i=npr-1;i>=0&&ly<hb.y+hb.height-30*U;i--){Txt(DateS(PR[i].t),x+24*U,ly,20*U,INK);Txt(TextFormat("Treino de %d min",PLMIN(PR[i].tot)),x+240*U,ly,20*U,INK);
+  Txt(TextFormat("%d/%d exercícios · %.0f min",PR[i].done,PR[i].tot,PR[i].min),x+480*U,ly,20*U,PR[i].done>=PR[i].tot?BLU2:MUTE);ly+=34*U;}}
 static void PageProg(float x,float y,float w,float h){
  H1("Progresso","Recordes, evolução e últimas sessões.",x,y);y+=110*U;
  float cx=x;for(int k=0;k<NM;k++){int i=ORD[k];float bw=TW(MNAME[i],21*U)+36*U;Rectangle r={cx,y,bw,46*U};
@@ -575,7 +595,7 @@ static void PageTest(float x,float y,float w,float h){
     if(Btn((Rectangle){dx+254*U,by,220*U,56*U},TextFormat("Ficar com %.2f",L->A),CARD,INK,22*U))DecideApply(0);}
    else if(q.verdict!=0){if(Btn((Rectangle){dx,by,240*U,56*U},TextFormat("Ficar com %.2f",L->A),BLU,WHITE,22*U))DecideApply(0);}
    else if(Btn((Rectangle){dx,by,300*U,56*U},TextFormat("Repetir (B = %.2f)",L->B),BLU,WHITE,22*U)){StartTest(L->B);clicked=0;return;}}
-  if(now<lockUntil){yy+=10*U;Wrap(TextFormat("Adaptação até %s: use a sens nova em tudo, inclusive no CS2. Os primeiros minutos de cada dia tendem a ser piores e isso passa. Faça o Treino rápido nesses dias.",DayS(lockUntil)),dx,yy,dw,18*U,MUTE);}}
+  if(now<lockUntil){yy+=10*U;Wrap(TextFormat("Adaptação até %s: use a sens nova em tudo, inclusive no CS2. Os primeiros minutos de cada dia tendem a ser piores e isso passa. Faça os treinos da Playlist nesses dias.",DayS(lockUntil)),dx,yy,dw,18*U,MUTE);}}
  y+=ph+20*U;Rectangle hb={x,y,w,fmaxf(160*U,GetScreenHeight()-y-30*U)};Panel(hb);
  Txt("Histórico de testes",x+24*U,y+20*U,24*U,INK);float cols[6]={0,.16f,.27f,.38f,.52f,.9f};const char*hd[6]={"Data","A","B","Diferença de B","Margem de 90% (-15% a +15%)",""};
  float ty=y+62*U,tx=x+24*U,tw=w-48*U;for(int c=0;c<5;c++)Txt(hd[c],tx+tw*cols[c],ty,18*U,MUTE);ty+=32*U;
@@ -618,7 +638,7 @@ static void FakeData(void){srand(7);long long t0=(long long)time(NULL)-86400*12;
  for(int i=ns-8;i<ns;i++){SS[i].sig=i%4==0?0:1;SS[i].f=1;SS[i].sens=.94f;}
  {float pr1[8]={.06f,.02f,.09f,-.01f,.05f,.07f,.03f,.04f},pr2[8]={.03f,.08f,.01f,.06f,.04f,-.02f,.07f,.05f};int pm[8]={4,1,5,3,4,1,5,3};
   TRec r;memset(&r,0,sizeof r);r.t=t0+86400*10;r.A=.94f;r.B=.85f;r.n=8;for(int k=0;k<8;k++){r.pr[k]=pr1[k];r.pm[k]=pm[k];}Boot(r.pr,8,&r.diff,&r.lo,&r.hi);PushTR(r);
-  r.t=t0+86400*11;for(int k=0;k<8;k++)r.pr[k]=pr2[k];Boot(r.pr,8,&r.diff,&r.lo,&r.hi);PushTR(r);}PushPl((PlRun){t0+86400*5,24,29.6f});PushPl((PlRun){t0+86400*8,13,16.2f});}
+  r.t=t0+86400*11;for(int k=0;k<8;k++)r.pr[k]=pr2[k];Boot(r.pr,8,&r.diff,&r.lo,&r.hi);PushTR(r);}PushPl((PlRun){t0+86400*5,24,29.6f,24});PushPl((PlRun){t0+86400*8,13,16.2f,24});PushPl((PlRun){t0+86400*9,4,5.1f,4});PushPl((PlRun){t0+86400*10,8,10.3f,8});}
 
 int main(void){
  int test=getenv("MIRA_SHOT")!=NULL;
@@ -629,6 +649,7 @@ int main(void){
  SetExitKey(0);SetTargetFPS(0);if(!test)UpdStart(APPVER);int updShown=0;
  snprintf(cfgPath,sizeof cfgPath,"%spaims.cfg",GetApplicationDirectory());
  {char old[1024];snprintf(old,sizeof old,"%smiralab.cfg",GetApplicationDirectory());if(!FileExists(cfgPath)&&FileExists(old))rename(old,cfgPath);}if(!test)LoadCfg();else{A.baseSens=C.sens;FakeData();}
+ if(npr&&!test)for(int k=0;k<4;k++)if(PLS[k].n==PR[npr-1].tot)plCur=k; /* abre no último treino feito */
  lead=malloc(sizeof(float)*MAXL);srand((unsigned)time(NULL));
  int cps[300],nc=0;for(int c=32;c<256;c++)cps[nc++]=c;cps[nc++]=0x2019;
  const char*fonts[]={"C:/Windows/Fonts/segoeuib.ttf","C:/Windows/Fonts/arialbd.ttf","/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"};
@@ -665,7 +686,7 @@ int main(void){
    if(mode==3)StepTrack(dt,now);else if(clicked)Shoot();
    if(mode==2&&nt==0)SpawnMicro();
    if(tLeft<=0){Finish();clicked=0;}}
-  if(state==S_RESULT&&plOn){plAuto-=dt;if(plAuto<=0||IsKeyPressed(KEY_SPACE)){plIdx++;if(plIdx>=PLN||plElapsed>=1800)EndPl(1);else StartMode(PL[plIdx]);}}
+  if(state==S_RESULT&&plOn){plAuto-=dt;if(plAuto<=0||IsKeyPressed(KEY_SPACE)){plIdx++;if(plIdx>=PLN||plElapsed>=PLCAP)EndPl(1);else StartMode(PL[plIdx]);}}
 
   cam.position=(Vector3){0,0,0};cam.target=Dir(yaw,pitch);
   BeginDrawing();ClearBackground(BG);
@@ -685,7 +706,7 @@ int main(void){
    float fz=34*U;const char*a=TextFormat("%.1f",tLeft>0?tLeft:0);const char*b;const char*c="";
    if(mode==3)b=TextFormat("%d%% na mira",totTime>0?(int)(onTime/totTime*100):0);else{b=TextFormat("%d kills",hits);c=shots?TextFormat("%d%%",hits*100/shots):"-";}
    float x=sw/2.f-200*U;Txt(a,x,16*U,fz,INK);Txt(b,x+130*U,16*U,fz,INK);Txt(c,x+340*U,16*U,fz,MUTE);
-   if(plOn)Txt(TextFormat("Treino rápido · %d/%d · %s · %02d:%02d",plIdx+1,PLN,PLB[PlBlock(plIdx)],(int)plElapsed/60,(int)plElapsed%60),24*U,16*U,20*U,BLU2);
+   if(plOn)Txt(TextFormat("Treino de %d min · %d/%d · %s · %02d:%02d",PLMIN(PLN),plIdx+1,PLN,PLB[PlBlock(plIdx)],(int)plElapsed/60,(int)plElapsed%60),24*U,16*U,20*U,BLU2);
    if(testOn)Txt(tIdx<0?"Teste de sens · aquecimento (sua sens)":TextFormat("Teste de sens · bloco %d/8 · %s",tIdx+1,TLabel(tIdx)),24*U,16*U,20*U,BLU2);
    if(state==S_COUNT){const char*t=TextFormat("%d",(int)ceilf(tCount));Txt(t,sw/2.f-TW(t,140*U)/2,shh*.3f,140*U,INK);
     const char*nm=MNAME[mode];Txt(nm,sw/2.f-TW(nm,40*U)/2,shh*.3f+160*U,40*U,BLU2);
@@ -718,7 +739,7 @@ int main(void){
   if(C.fps){const char*t=TextFormat("%d fps",GetFPS());Txt(t,sw-TW(t,20*U)-16*U,10*U,20*U,MUTE);}
 
   if(state==S_PAUSE){DrawRectangle(0,0,sw,shh,(Color){0,0,0,120});float W=640*U,h=230*U,x=(sw-W)/2,y=(shh-h)/2;Panel((Rectangle){x,y,W,h});
-   Txt("Pausado",x+28*U,y+24*U,34*U,INK);Txt(testOn?"Menu cancela o teste de sens.":plOn?"Menu encerra o treino rápido.":"Continuar trava o mouse de novo.",x+28*U,y+72*U,21*U,MUTE);
+   Txt("Pausado",x+28*U,y+24*U,34*U,INK);Txt(testOn?"Menu cancela o teste de sens.":plOn?"Menu encerra o treino.":"Continuar trava o mouse de novo.",x+28*U,y+72*U,21*U,MUTE);
    Txt("F11 ou Alt+Enter: janela / tela cheia · Alt+Tab também funciona",x+28*U,y+104*U,17*U,MUTE);
    if(Btn((Rectangle){x+28*U,y+140*U,190*U,56*U},"Continuar",BLU,WHITE,22*U)){state=S_COUNT;tCount=1;skipF=3;trev=now+1;DisableCursor();}
    else if(Btn((Rectangle){x+232*U,y+140*U,170*U,56*U},"Reiniciar",CARD,INK,22*U)){if(testOn)TestStartBlock();else StartMode(mode);}
@@ -733,10 +754,10 @@ int main(void){
    float yy=y+112*U+((rN+2)/3)*100*U+14*U;yy+=Wrap(rWhy,x+28*U,yy,W-56*U,21*U,INK)+4*U;
    Txt(rRec,x+28*U,yy,20*U,rCol);yy+=40*U;DrawLineEx((Vector2){x+28*U,yy},(Vector2){x+W-28*U,yy},1.5f*U,LINEC);yy+=16*U;
    Wrap(rAdv,x+28*U,yy,W-56*U,21*U,AlertDir()?BLU2:MUTE);
-   if(plOn){int last=plIdx+1>=PLN||plElapsed>=1800;float py=y+h-150*U;
+   if(plOn){int last=plIdx+1>=PLN||plElapsed>=PLCAP;float py=y+h-150*U;
     Rectangle pb={x+28*U,py,W-56*U,8*U};DrawRectangleRounded(pb,1,8,CARD);DrawRectangleRounded((Rectangle){pb.x,pb.y,pb.width*(plIdx+1)/(float)PLN,pb.height},1,8,BLU);
-    Txt(last?TextFormat("Treino rápido · %d/%d · último exercício. Fechando em %ds.",plIdx+1,PLN,(int)ceilf(plAuto)):
-     TextFormat("Treino rápido · %d/%d · próximo: %s (%s) em %ds",plIdx+1,PLN,MNAME[PL[plIdx+1]],PLB[PlBlock(plIdx+1)],(int)ceilf(plAuto)),x+28*U,py+20*U,21*U,BLU2);
+    Txt(last?TextFormat("Treino de %d min · %d/%d · último exercício. Fechando em %ds.",PLMIN(PLN),plIdx+1,PLN,(int)ceilf(plAuto)):
+     TextFormat("Treino de %d min · %d/%d · próximo: %s (%s) em %ds",PLMIN(PLN),plIdx+1,PLN,MNAME[PL[plIdx+1]],PLB[PlBlock(plIdx+1)],(int)ceilf(plAuto)),x+28*U,py+20*U,21*U,BLU2);
     if(Btn((Rectangle){x+28*U,y+h-84*U,260*U,56*U},last?"Ver resumo":"Próximo agora (Espaço)",BLU,WHITE,21*U))plAuto=0;
     else if(Btn((Rectangle){x+302*U,y+h-84*U,200*U,56*U},"Parar treino",CARD,INK,22*U)){EndPl(0);state=S_MENU;}}
    else{if(Btn((Rectangle){x+28*U,y+h-84*U,230*U,56*U},"Jogar de novo",BLU,WHITE,22*U))StartMode(mode);
@@ -761,7 +782,7 @@ int main(void){
    if(Btn((Rectangle){x+28*U,y+h-84*U,240*U,56*U},"Ver decisão",BLU,WHITE,22*U)){state=S_MENU;page=2;}
    else if(Btn((Rectangle){x+282*U,y+h-84*U,170*U,56*U},"Menu",CARD,INK,22*U)){state=S_MENU;}}
   if(state==S_PLDONE){DrawRectangle(0,0,sw,shh,(Color){0,0,0,150});float W=860*U,h=660*U,x=(sw-W)/2,y=(shh-h)/2;Panel((Rectangle){x,y,W,h});
-   Txt("Treino rápido concluído",x+28*U,y+24*U,38*U,INK);
+   Txt(TextFormat("Treino de %d min concluído",PLMIN(PLN)),x+28*U,y+24*U,38*U,INK);
    Txt(TextFormat("%d exercícios · %d:%02d min · %d recorde%s",plDone,(int)plElapsed/60,(int)plElapsed%60,plRec,plRec==1?"":"s"),x+28*U,y+76*U,22*U,BLU2);
    float yy=y+130*U;const char*hd[3]={"Modo","Média no treino","vs sua média antes"};float cx3[3]={0,.4f,.7f};
    for(int c=0;c<3;c++)Txt(hd[c],x+28*U+(W-56*U)*cx3[c],yy,18*U,MUTE);yy+=34*U;
@@ -769,7 +790,7 @@ int main(void){
     DrawLineEx((Vector2){x+28*U,yy-6*U},(Vector2){x+W-28*U,yy-6*U},1,LINEC);
     Txt(MNAME[m],x+28*U,yy,21*U,INK);Txt(ScoreS(m,s),x+28*U+(W-56*U)*.4f,yy,21*U,INK);
     if(plBase[m]>0){float d=(s/plBase[m]-1)*100;Txt(TextFormat("%+.0f%%",d),x+28*U+(W-56*U)*.7f,yy,21*U,d>=0?BLU2:BAD);}else Txt("primeira vez",x+28*U+(W-56*U)*.7f,yy,21*U,MUTE);yy+=40*U;}
-   Wrap("O aquecimento puxa a média pra baixo; compare um treino rápido com outro na aba Playlist e o progresso de cada modo na aba Progresso.",x+28*U,yy+10*U,W-56*U,19*U,MUTE);
+   Wrap("O aquecimento puxa a média pra baixo; compare treinos do mesmo tamanho na aba Playlist e o progresso de cada modo na aba Progresso.",x+28*U,yy+10*U,W-56*U,19*U,MUTE);
    if(Btn((Rectangle){x+28*U,y+h-84*U,200*U,56*U},"Menu",BLU,WHITE,22*U)){state=S_MENU;page=1;}}
   EndDrawing();
 
@@ -783,9 +804,9 @@ int main(void){
    if(frameN==32)TakeScreenshot("w_head.png");
    if(frameN==33){mode=4;Setup();state=S_PLAY;}
    if(frameN==36)TakeScreenshot("w_microgrid.png");
-   if(frameN==37){plOn=1;plIdx=4;plElapsed=301;plDone=0;for(int m=0;m<NM;m++)plBase[m]=ModeAvg(m,10,0);mode=1;Setup();state=S_PLAY;hits=70;shots=80;Finish();plAuto=7;}
+   if(frameN==37){plCur=3;plOn=1;plIdx=4;plElapsed=301;plDone=0;for(int m=0;m<NM;m++)plBase[m]=ModeAvg(m,10,0);mode=1;Setup();state=S_PLAY;hits=70;shots=80;Finish();plAuto=7;}
    if(frameN==40)TakeScreenshot("w_plres.png");
-   if(frameN==41){for(int i=0;i<PLN;i++)plSc[i]=ModeAvg(PL[i],10,0)*1.03f;plDone=PLN;plElapsed=1765;plRec=2;state=S_PLDONE;plOn=0;}
+   if(frameN==41){for(int i=0;i<PLN;i++)plSc[i]=ModeAvg(PL[i],10,0)*1.03f;plDone=PLN;plElapsed=PLCAP-35;plRec=2;state=S_PLDONE;plOn=0;}
    if(frameN==44)TakeScreenshot("w_pldone.png");
    if(frameN==45){state=S_MENU;page=2;}
    if(frameN==48)TakeScreenshot("x_test.png");
@@ -799,6 +820,10 @@ int main(void){
    if(frameN==64)TakeScreenshot("x_sensprog.png");
    if(frameN==65)progMode=3;
    if(frameN==68)TakeScreenshot("x_sensprog_track.png");
-   if(frameN==69)break;}
+   if(frameN==69){page=1;plCur=2;}
+   if(frameN==72)TakeScreenshot("x_play15.png");
+   if(frameN==73)plCur=3;
+   if(frameN==76)TakeScreenshot("x_play30.png");
+   if(frameN==77)break;}
  }
  if(!test)SaveCfg();CloseWindow();return 0;}

@@ -10,7 +10,7 @@ Este arquivo existe para continuar o trabalho em outra sessão do Claude (ex.: C
 - Não fazer perguntas desnecessárias: decidir e seguir.
 - Toda mudança vira versão nova publicada aqui. Ele não quer baixar zip na mão.
 
-## Estado atual (v3.4.0)
+## Estado atual (v3.5.0)
 
 | Área | O que tem |
 | --- | --- |
@@ -18,7 +18,7 @@ Este arquivo existe para continuar o trabalho em outra sessão do Claude (ex.: C
 | Mira | Personalizável (cor, tamanho, espessura, espaço, opacidade, ponto, contorno, estilo T). Importa código de mira do CS2 colado da área de transferência. |
 | Sensibilidade | Igual ao CS2: 0,022° por count, FOV vertical 73,74° (90 em 4:3). Raw input, FPS sem limite. |
 | Janela | Abre em tela cheia sem borda (Alt+Tab funciona; perder o foco pausa). F11 ou Alt+Enter alterna pra janela 1280x720 (`ToggleBorderlessWindowed`). Até a 3.3.0 era tela cheia exclusiva e o Alt+Tab não funcionava. |
-| Playlist | "Treino rápido": 24 exercícios de 60 s (~30 min), passa sozinho. Blocos: aquecimento, flick, microajuste, rastreio, pico, fechamento. |
+| Playlist | 4 treinos que passam sozinhos (`PLS[4]`, selecionado em `plCur`): 5 min (4 exercícios, "Super rápido"), 10 min (8, "Rápido"), 15 min (12, "Médio"), 30 min (24, "Completo", o antigo "Treino rápido"). Exercícios de 60 s; limite de tempo = exercícios × 75 s. Blocos: aquecimento, flick, microajuste, rastreio, pico, fechamento (os curtos pulam blocos). A aba abre no último treino feito. |
 | Progresso | Gráfico por modo (média móvel, marcas de troca de sens, tooltip), recordes, evolução, últimas sessões. Botão "Por sens" (`SensChart`): throughput médio por sens (Tracking: % na mira), margem de 90% (média ± 1,645 EP), % vs sens atual, 8 sens mais jogadas. |
 | Tracking | Facilitado na 3.4.0: alvo 2,0° (era 1,4°), velocidade 16–38 °/s (era 25–55), troca de direção a cada 0,6–1,8 s (era 0,35–1,45), oscilação vertical ±1,5° (era ±3°). Notas de Tracking antes e depois da 3.4.0 não são comparáveis. |
 | Teste de sens | A x B às cegas, ~7 min: 1 min de aquecimento (Gridshot) + 8 blocos de 45 s na ordem ABBA BAAB (4 pares, um por modo: Microgrid, Sixshot, Headshot, Tracking), 8 s iniciais de cada bloco descartados, bootstrap, decisão somando 2+ dias e até 6 testes. Até a 3.3.0 eram 16 blocos (~14 min); o usuário achou longo. |
@@ -72,7 +72,7 @@ Arquivo `paims.cfg` ao lado do .exe (texto, uma linha por registro). Na primeira
 | `s` | sessão: data id modo sens pontos precisão f conf ttk kills throughput sinal |
 | `tr` | teste de sens: data A B diferença lo hi n + 8 pares (razão, modo) |
 | `ch` | troca decidida: data de para diferença trocou(1/0) |
-| `pl` | treino rápido: data feitos minutos |
+| `pl` | treino da playlist: data feitos minutos total (total = nº de exercícios do treino; falta nas linhas antigas = 24) |
 | `lock` | trava de adaptação até (data) e último teste decidido |
 | `adv` | legado da v2, ignorado (A.phase forçado a 0) |
 
