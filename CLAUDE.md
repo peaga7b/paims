@@ -10,7 +10,7 @@ Este arquivo existe para continuar o trabalho em outra sessão do Claude (ex.: C
 - Não fazer perguntas desnecessárias: decidir e seguir.
 - Toda mudança vira versão nova publicada aqui. Ele não quer baixar zip na mão.
 
-## Estado atual (v3.5.0)
+## Estado atual (v3.6.0)
 
 | Área | O que tem |
 | --- | --- |
@@ -23,6 +23,7 @@ Este arquivo existe para continuar o trabalho em outra sessão do Claude (ex.: C
 | Tracking | Facilitado na 3.4.0: alvo 2,0° (era 1,4°), velocidade 16–38 °/s (era 25–55), troca de direção a cada 0,6–1,8 s (era 0,35–1,45), oscilação vertical ±1,5° (era ±3°). Notas de Tracking antes e depois da 3.4.0 não são comparáveis. |
 | Teste de sens | A x B às cegas, ~7 min: 1 min de aquecimento (Gridshot) + 8 blocos de 45 s na ordem ABBA BAAB (4 pares, um por modo: Microgrid, Sixshot, Headshot, Tracking), 8 s iniciais de cada bloco descartados, bootstrap, decisão somando 2+ dias e até 6 testes. Até a 3.3.0 eram 16 blocos (~14 min); o usuário achou longo. |
 | Leitura | Cada sessão gera um sinal (sens alta / baixa / nada). 5 de 8 sessões no mesmo lado sugerem um Teste de sens. |
+| Descanso | Popup (estado `S_REST`) que conta só o tempo jogando: 20 min seguidos → pausa de 1 min (olhos longe, mãos, punhos, água); 60 min → pausa longa de 6 min (levantar, alongar). 3 min fora do jogo zeram a conta curta; 10 min zeram as duas. Aparece só entre exercícios (playlist, Jogar de novo, clicar num modo, Começar treino), nunca no meio nem no Teste de sens. Pular (Esc) lembra de novo em 5 min de jogo (10 min a longa). Desliga em Mira > "Lembrete de descanso" (`C.rest`). Base: Cleveland Clinic (6–10 min por hora para jogadores de esports), meta-análise de micro-pausas (PLOS ONE 2022: menos fadiga, efeito pequeno no desempenho), regra 20-20-20 da AOA (evidência fraca), prática distribuída em aprendizado motor (Lee e Genovese 1988). |
 | Atualização | Ao abrir, confere `version.txt` neste repo; se for maior, baixa `dist/PAims.exe`, troca o executável e reinicia. |
 
 Abas do menu (índice de `page`): 0 Treinar, 1 Playlist, 2 Teste de sens, 3 Progresso, 4 Sensibilidade, 5 Mira.
@@ -67,7 +68,7 @@ Arquivo `paims.cfg` ao lado do .exe (texto, uma linha por registro). Na primeira
 
 | Linha | Campos |
 | --- | --- |
-| `cfg3` | sens dpi r g b a tamanho espessura espaço alturaRef contorno ponto T mostrarFPS |
+| `cfg3` | sens dpi r g b a tamanho espessura espaço alturaRef contorno ponto T mostrarFPS descanso (o último falta nos arquivos antigos = 1) |
 | `best` | recorde por modo (6 valores, ids abaixo) |
 | `s` | sessão: data id modo sens pontos precisão f conf ttk kills throughput sinal |
 | `tr` | teste de sens: data A B diferença lo hi n + 8 pares (razão, modo) |

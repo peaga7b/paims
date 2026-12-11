@@ -8,6 +8,7 @@ Treino de mira estilo Aim Lab para CS2, nativo para Windows (C + raylib).
 - Teste de sens: A x B às cegas, ~7 min em blocos intercalados (A B B A), com decisão somando 2 dias
 - Tela cheia sem borda (Alt+Tab funciona); F11 ou Alt+Enter alterna pra janela
 - Importa o código de mira do CS2
+- Lembrete de descanso: 1 min a cada 20 min de jogo, 6 min a cada hora
 
 ## Baixar
 

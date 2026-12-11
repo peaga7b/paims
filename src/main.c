@@ -7,7 +7,7 @@
 #include <string.h>
 #include <time.h>
 #include "updater.h"
-#define APPVER "3.5.0"
+#define APPVER "3.6.0"
 
 #define D2R 0.017453292f
 #define R2D 57.29578f
@@ -28,13 +28,13 @@ static const char*MDESC[NM]={"3 alvos numa grade 5x5. Mate o mais rápido possí
  "Alvo em strafe. Segure a mira em cima.","3 alvos pequenos e colados. Matou um, nasce outro.","Boneco na altura da cabeça. Flick só na horizontal."};
 static const int ORD[NM]={0,1,4,2,5,3};
 
-typedef struct{float sens;int dpi;int xr,xg,xb,xa;float xl,xw,xgap;int xref,xo,xd,xt,fps;}Cfg;
+typedef struct{float sens;int dpi;int xr,xg,xb,xa;float xl,xw,xgap;int xref,xo,xd,xt,fps,rest;}Cfg;
 typedef struct{long long t;int id,mode;float sens,score,acc,f,conf,ttk;int kills;float tp;int sig;}Sess;
 typedef struct{long long t;float A,B,diff,lo,hi;int n;float pr[8];int pm[8];}TRec;
 typedef struct{int phase;float baseSens,trialSens,sugSens;int baseStart,trialStart,cooldown,lastDir,lastKept;float vPerf,vCalB,vCalT;}Adv;
 typedef struct{long long t;float from,to,perf;int kept;}Change;
 typedef struct{long long t;int done;float min;int tot;}PlRun;
-static Cfg C={1.0f,800,0,229,255,255,6,2,1,1080,1,0,0,1};
+static Cfg C={1.0f,800,0,229,255,255,6,2,1,1080,1,0,0,1,1};
 static Sess SS[MAXS];static int ns,totalS;
 static Adv A={0};
 static Change CH[20];static int nch;
@@ -44,7 +44,7 @@ static int best[NM]={-1,-1,-1,-1,-1,-1};
 static char cfgPath[1024];
 
 static void SaveCfg(void){FILE*f=fopen(cfgPath,"w");if(!f)return;
- fprintf(f,"cfg3 %f %d %d %d %d %d %f %f %f %d %d %d %d %d\n",C.sens,C.dpi,C.xr,C.xg,C.xb,C.xa,C.xl,C.xw,C.xgap,C.xref,C.xo,C.xd,C.xt,C.fps);
+ fprintf(f,"cfg3 %f %d %d %d %d %d %f %f %f %d %d %d %d %d %d\n",C.sens,C.dpi,C.xr,C.xg,C.xb,C.xa,C.xl,C.xw,C.xgap,C.xref,C.xo,C.xd,C.xt,C.fps,C.rest);
  fprintf(f,"best");for(int i=0;i<NM;i++)fprintf(f," %d",best[i]);fprintf(f,"\n");
  fprintf(f,"adv %d %f %f %f %d %d %d %d %d %f %f %f %d\n",A.phase,A.baseSens,A.trialSens,A.sugSens,A.baseStart,A.trialStart,A.cooldown,A.lastDir,A.lastKept,A.vPerf,A.vCalB,A.vCalT,totalS);
  for(int i=0;i<nch;i++)fprintf(f,"ch %lld %f %f %f %d\n",CH[i].t,CH[i].from,CH[i].to,CH[i].perf,CH[i].kept);
@@ -55,7 +55,7 @@ static void SaveCfg(void){FILE*f=fopen(cfgPath,"w");if(!f)return;
  fclose(f);}
 static void LoadCfg(void){FILE*f=fopen(cfgPath,"r");if(!f){A.baseSens=C.sens;return;}char ln[512];
  while(fgets(ln,sizeof ln,f)){char tag[16];if(sscanf(ln,"%15s",tag)!=1)continue;const char*r=ln+strlen(tag);
-  if(!strcmp(tag,"cfg3"))sscanf(r,"%f %d %d %d %d %d %f %f %f %d %d %d %d %d",&C.sens,&C.dpi,&C.xr,&C.xg,&C.xb,&C.xa,&C.xl,&C.xw,&C.xgap,&C.xref,&C.xo,&C.xd,&C.xt,&C.fps);
+  if(!strcmp(tag,"cfg3"))sscanf(r,"%f %d %d %d %d %d %f %f %f %d %d %d %d %d %d",&C.sens,&C.dpi,&C.xr,&C.xg,&C.xb,&C.xa,&C.xl,&C.xw,&C.xgap,&C.xref,&C.xo,&C.xd,&C.xt,&C.fps,&C.rest);
   else if(!strcmp(tag,"cfg"))sscanf(r,"%f %d",&C.sens,&C.dpi);
   else if(!strcmp(tag,"best"))sscanf(r,"%d %d %d %d %d %d",&best[0],&best[1],&best[2],&best[3],&best[4],&best[5]);
   else if(!strcmp(tag,"adv"))sscanf(r,"%d %f %f %f %d %d %d %d %d %f %f %f %d",&A.phase,&A.baseSens,&A.trialSens,&A.sugSens,&A.baseStart,&A.trialStart,&A.cooldown,&A.lastDir,&A.lastKept,&A.vPerf,&A.vCalB,&A.vCalT,&totalS);
@@ -177,7 +177,7 @@ static void DrawX(float cx,float cy,float s,float zoom){
  for(int i=0;i<n;i++)DrawRectangleRec(r[i],col);}
 
 /* ---------- jogo ---------- */
-enum{S_MENU,S_COUNT,S_PLAY,S_PAUSE,S_RESULT,S_PLDONE,S_TESTDONE};
+enum{S_MENU,S_COUNT,S_PLAY,S_PAUSE,S_RESULT,S_PLDONE,S_TESTDONE,S_REST};
 static int state=S_MENU,mode=0,quit=0,page=0,progMode=0,progView=0;
 static float yaw=0,pitch=2;
 typedef struct{float y,p,rA,d;int cell;}Tgt;static Tgt tg[8];static int nt;
@@ -319,6 +319,24 @@ static Dec Decide(float A,float B){Dec d;memset(&d,0,sizeof d);static float pool
  return d;}
 static void DecideApply(int toB){TRec*L=&TR[ntr-1];Dec d=Decide(L->A,L->B);long long now=(long long)time(NULL);
  PushCh((Change){now,L->A,L->B,d.mean*100,toB});decidedT=L->t;if(toB){C.sens=L->B;lockUntil=now+14*86400;}SaveCfg();}
+
+/* ---------- descanso ----------
+ conta só o tempo jogando. 20 min seguidos -> pausa de 1 min (mão, olhos); 60 min -> pausa longa de 6 min (levantar e se mexer).
+ ficar 3 min fora do jogo zera a conta curta; 10 min zera as duas. nunca interrompe um exercício nem o Teste de sens. */
+#define RS_EVERY 1200
+#define RL_EVERY 3600
+static double rsShort,rsLong,rsLastPlay=-1,rsLeft,rsTotal;static int rsKind,rsAfter,rsMode;
+static const char*RTIP1[4]={"Olhe pra algo a uns 6 m de distância por 20 s.","Solte o mouse: abra e feche as mãos, sacuda os dedos.","Gire os punhos devagar e alongue o antebraço (palma pra cima e pra baixo).","Pisque bastante e beba um gole de água."};
+static const char*RTIP2[4]={"Levante da cadeira e ande um pouco.","Alongue punhos, antebraços, ombros e pescoço.","Deixe os olhos longe de telas.","Beba água."};
+static int RestDue(void){if(!C.rest)return 0;if(rsLong>=RL_EVERY)return 2;if(rsShort>=RS_EVERY)return 1;return 0;}
+static void RestIdle(double now){if(rsLastPlay<0)return;double idle=now-rsLastPlay;if(idle>=600){rsShort=rsLong=0;}else if(idle>=180)rsShort=0;}
+static void StartRest(int kind,int after){rsKind=kind;rsAfter=after;rsTotal=rsLeft=kind==2?360:60;state=S_REST;EnableCursor();}
+static void RestEnd(int full){
+ if(full){rsShort=0;if(rsKind==2)rsLong=0;}
+ else{rsShort=RS_EVERY-300;if(rsKind==2)rsLong=RL_EVERY-600;} /* pulou: lembra de novo em 5 min de jogo (10 min a longa) */
+ if(rsAfter==1)StartMode(PL[plIdx]);else if(rsAfter==2)StartMode(rsMode);else if(rsAfter==3)StartPl();else{if(plOn)EndPl(0);state=S_MENU;EnableCursor();}}
+static void Go(int m){int k=RestDue();if(k){rsMode=m;StartRest(k,2);}else StartMode(m);}
+static int TodayMin(void){int c=0,k=DayKey((long long)time(NULL));for(int i=ns-1;i>=0;i--){if(DayKey(SS[i].t)!=k)break;c++;}return c;}
 
 /* resultado */
 static char rStat[6][48],rLab[6][48],rWhy[256],rRec[160],rCmp[120],rAdv[200];static int rN,rRecord;static Color rCol,rCmpCol;
@@ -467,7 +485,7 @@ static void PageTrain(float x,float y,float w,float h){
   if(last>=0)Txt(TextFormat("Última  %s",ScoreS(i,last)),r.x+22*U,r.y+r.height-34*U,18*U,MUTE);
   Spark((Rectangle){r.x+r.width*.55f,r.y+r.height-90*U,r.width*.4f,60*U},i);
   if(hv)Txt("Jogar",r.x+r.width-22*U-TW("Jogar",21*U),r.y+20*U,21*U,BLU2);
-  if(hv&&clicked){StartMode(i);clicked=0;}}
+  if(hv&&clicked){Go(i);clicked=0;}}
  float sy=y+2*(chh+20*U);Rectangle s={x,sy,w,130*U};Panel(s);char t[200];AlertLine(t,200);int ad=AlertDir();
  Txt("Sensibilidade",s.x+24*U,s.y+20*U,24*U,INK);Txt(TextFormat("%.2f",C.sens),s.x+24*U,s.y+56*U,44*U,INK);
  Wrap(t,s.x+200*U,s.y+24*U,w-460*U,21*U,ad?BLU2:MUTE);
@@ -484,7 +502,7 @@ static void PagePlay(float x,float y,float w,float h){
  Rectangle c={x,y,w,540*U};Panel(c);float ix=c.x+30*U,iw=w-60*U,yy=c.y+26*U;
  {const char*tt=TextFormat("Treino de %d min",PLMIN(PLN));float tw=TW(tt,40*U);Txt(tt,ix,yy,40*U,INK);
   Txt(TextFormat("%s · %d exercícios de 60 s",PLS[plCur].tag,PLN),ix+tw+20*U,yy+14*U,21*U,MUTE);}
- if(Btn((Rectangle){c.x+w-290*U,yy,260*U,56*U},"Começar treino",BLU,WHITE,23*U)){StartPl();clicked=0;}
+ if(Btn((Rectangle){c.x+w-290*U,yy,260*U,56*U},"Começar treino",BLU,WHITE,23*U)){int k=RestDue();if(k)StartRest(k,3);else StartPl();clicked=0;}
  yy+=80*U;float segW=(iw-(PLN-1)*4*U)/PLN;
  for(int i=0;i<PLN;i++){int b=PlBlock(i);Color cc=b==0?(Color){40,70,120,255}:b==1?(Color){47,110,210,255}:b==2?(Color){47,129,247,255}:b==3?(Color){90,160,250,255}:b==4?(Color){124,196,255,255}:(Color){70,100,150,255};
   Rectangle sr={ix+i*(segW+4*U),yy,segW,46*U};DrawRectangleRounded(sr,.25f,6,cc);
@@ -628,7 +646,7 @@ static void PageAim(float x,float y,float w,float h){
  ch|=StepF(ix,yy,iw,"Tamanho",&C.xl,0,60,1);yy+=54*U;ch|=StepF(ix,yy,iw,"Espessura",&C.xw,.5f,20,.5f);yy+=54*U;
  ch|=StepF(ix,yy,iw,"Espaço",&C.xgap,-10,40,1);yy+=54*U;{float a=(float)C.xa;if(StepF(ix,yy,iw,"Opacidade (0-255)",&a,25,255,25)){C.xa=(int)a;ch=1;}}yy+=54*U;
  Txt(TextFormat("Medidas em pixels numa tela de %dp; escala pra sua tela de %dp.",C.xref,(int)shh),ix,yy+6*U,17*U,MUTE);yy+=40*U;
- ch|=Toggle(ix,yy,"Mostrar FPS no canto",&C.fps);if(ch)SaveCfg();}
+ ch|=Toggle(ix,yy,"Mostrar FPS no canto",&C.fps);ch|=Toggle(ix+iw*.5f,yy,"Lembrete de descanso",&C.rest);if(ch)SaveCfg();}
 
 static void FakeData(void){srand(7);long long t0=(long long)time(NULL)-86400*12;
  for(int i=0;i<36;i++){int m=i%NM;float sens=i<20?1.0f:.94f;float base=m==3?55:m==0?7000:m==1?5200:m==4?4300:m==5?3900:3800;float sc=base*(1+i*.012f+(Rnd()-.5f)*.12f);if(m==3)sc=fminf(sc,90);
@@ -681,12 +699,13 @@ int main(void){
    if(IsKeyPressed(KEY_ESCAPE)||(!IsWindowFocused()&&!test)){state=S_PAUSE;EnableCursor();clicked=0;}}
   else if(state!=S_PAUSE){yaw=sinf((float)now/4)*6;pitch=(mode==5&&state!=S_MENU?0:2)+sinf((float)now/5.2f)*2;}
   if(plOn&&(state==S_COUNT||state==S_PLAY||state==S_RESULT))plElapsed+=dt;
-  if(state==S_COUNT){tCount-=dt;if(tCount<=0){state=S_PLAY;lastHit=now;startT=now;ResetPath();prevYawT=yaw;}}
-  if(state==S_PLAY){tLeft-=dt;if(np<MAXP)path[np++]=(PS){now,yaw,pitch};
+  if(state==S_COUNT){tCount-=dt;if(tCount<=0){RestIdle(now);state=S_PLAY;lastHit=now;startT=now;ResetPath();prevYawT=yaw;}}
+  if(state==S_PLAY){tLeft-=dt;rsShort+=dt;rsLong+=dt;rsLastPlay=now;if(np<MAXP)path[np++]=(PS){now,yaw,pitch};
    if(mode==3)StepTrack(dt,now);else if(clicked)Shoot();
    if(mode==2&&nt==0)SpawnMicro();
    if(tLeft<=0){Finish();clicked=0;}}
-  if(state==S_RESULT&&plOn){plAuto-=dt;if(plAuto<=0||IsKeyPressed(KEY_SPACE)){plIdx++;if(plIdx>=PLN||plElapsed>=PLCAP)EndPl(1);else StartMode(PL[plIdx]);}}
+  if(state==S_RESULT&&plOn){plAuto-=dt;if(plAuto<=0||IsKeyPressed(KEY_SPACE)){plIdx++;if(plIdx>=PLN||plElapsed>=PLCAP)EndPl(1);else{int k=RestDue();if(k)StartRest(k,1);else StartMode(PL[plIdx]);}}}
+  if(state==S_REST){rsLeft-=dt;if(rsLeft<0)rsLeft=0;if(IsKeyPressed(KEY_ESCAPE)||(rsLeft<=0&&IsKeyPressed(KEY_SPACE)))RestEnd(rsLeft<=0);}
 
   cam.position=(Vector3){0,0,0};cam.target=Dir(yaw,pitch);
   BeginDrawing();ClearBackground(BG);
@@ -760,7 +779,7 @@ int main(void){
      TextFormat("Treino de %d min · %d/%d · próximo: %s (%s) em %ds",PLMIN(PLN),plIdx+1,PLN,MNAME[PL[plIdx+1]],PLB[PlBlock(plIdx+1)],(int)ceilf(plAuto)),x+28*U,py+20*U,21*U,BLU2);
     if(Btn((Rectangle){x+28*U,y+h-84*U,260*U,56*U},last?"Ver resumo":"Próximo agora (Espaço)",BLU,WHITE,21*U))plAuto=0;
     else if(Btn((Rectangle){x+302*U,y+h-84*U,200*U,56*U},"Parar treino",CARD,INK,22*U)){EndPl(0);state=S_MENU;}}
-   else{if(Btn((Rectangle){x+28*U,y+h-84*U,230*U,56*U},"Jogar de novo",BLU,WHITE,22*U))StartMode(mode);
+   else{if(Btn((Rectangle){x+28*U,y+h-84*U,230*U,56*U},"Jogar de novo",BLU,WHITE,22*U))Go(mode);
     else if(Btn((Rectangle){x+272*U,y+h-84*U,170*U,56*U},"Menu",CARD,INK,22*U)){state=S_MENU;if(AlertDir())page=2;}}}
   if(state==S_TESTDONE){DrawRectangle(0,0,sw,shh,(Color){0,0,0,150});float W=880*U,h=700*U,x=(sw-W)/2,y=(shh-h)/2;Panel((Rectangle){x,y,W,h});
    Txt("Teste de sens concluído",x+28*U,y+24*U,38*U,INK);
@@ -792,6 +811,17 @@ int main(void){
     if(plBase[m]>0){float d=(s/plBase[m]-1)*100;Txt(TextFormat("%+.0f%%",d),x+28*U+(W-56*U)*.7f,yy,21*U,d>=0?BLU2:BAD);}else Txt("primeira vez",x+28*U+(W-56*U)*.7f,yy,21*U,MUTE);yy+=40*U;}
    Wrap("O aquecimento puxa a média pra baixo; compare treinos do mesmo tamanho na aba Playlist e o progresso de cada modo na aba Progresso.",x+28*U,yy+10*U,W-56*U,19*U,MUTE);
    if(Btn((Rectangle){x+28*U,y+h-84*U,200*U,56*U},"Menu",BLU,WHITE,22*U)){state=S_MENU;page=1;}}
+  if(state==S_REST){DrawRectangle(0,0,sw,shh,(Color){0,0,0,170});float W=780*U,h=600*U,x=(sw-W)/2,y=(shh-h)/2;Panel((Rectangle){x,y,W,h});
+   int lg=rsKind==2;Txt(lg?"Pausa longa":"Descanse um pouco",x+28*U,y+24*U,38*U,INK);
+   Wrap(lg?"Já foi 1 hora de mira. Levante e se mexa uns minutos: mão, punho e olhos agradecem.":"20 minutos jogando sem parar. Um minuto de pausa alivia mão e olhos, e a mira tende a voltar melhor.",x+28*U,y+76*U,W-56*U,21*U,MUTE);
+   int s=(int)ceilf((float)rsLeft);const char*ct=rsLeft>0?TextFormat("%d:%02d",s/60,s%60):"Pronto!";Txt(ct,x+28*U,y+150*U,72*U,rsLeft>0?BLU2:INK);
+   Rectangle pb={x+28*U,y+248*U,W-56*U,8*U};DrawRectangleRounded(pb,1,8,CARD);DrawRectangleRounded((Rectangle){pb.x,pb.y,pb.width*(float)(1-rsLeft/rsTotal),pb.height},1,8,BLU);
+   float yy=y+284*U;const char**tp=lg?RTIP2:RTIP1;for(int i=0;i<4;i++){DrawCircleV((Vector2){x+36*U,yy+11*U},4*U,BLU2);yy+=Wrap(tp[i],x+52*U,yy,W-80*U,20*U,INK)+6*U;}
+   Txt(TextFormat("Hoje: %d min de treino",TodayMin()),x+28*U,y+h-128*U,18*U,MUTE);
+   const char*nx=rsAfter==1?"Continuar treino":rsAfter==3?"Começar treino":rsAfter==2?TextFormat("Jogar %s",MNAME[rsMode]):"Continuar";
+   if(rsLeft<=0){if(Btn((Rectangle){x+28*U,y+h-84*U,280*U,56*U},TextFormat("%s (Espaço)",nx),BLU,WHITE,21*U))RestEnd(1);}
+   else if(Btn((Rectangle){x+28*U,y+h-84*U,220*U,56*U},"Pular (Esc)",CARD,INK,22*U))RestEnd(0);
+   if(state==S_REST&&Btn((Rectangle){x+W-28*U-170*U,y+h-84*U,170*U,56*U},"Menu",CARD,INK,22*U)){rsAfter=0;RestEnd(rsLeft<=0);}}
   EndDrawing();
 
   if(test){
@@ -824,6 +854,10 @@ int main(void){
    if(frameN==72)TakeScreenshot("x_play15.png");
    if(frameN==73)plCur=3;
    if(frameN==76)TakeScreenshot("x_play30.png");
-   if(frameN==77)break;}
+   if(frameN==77){plOn=0;rsMode=0;StartRest(1,2);rsLeft=37;}
+   if(frameN==80)TakeScreenshot("x_rest.png");
+   if(frameN==81){StartRest(2,1);plOn=1;plCur=3;plIdx=12;rsLeft=0;}
+   if(frameN==84)TakeScreenshot("x_rest_long.png");
+   if(frameN==85)break;}
  }
  if(!test)SaveCfg();CloseWindow();return 0;}
