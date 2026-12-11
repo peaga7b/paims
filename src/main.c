@@ -7,7 +7,7 @@
 #include <string.h>
 #include <time.h>
 #include "updater.h"
-#define APPVER "3.7.0"
+#define APPVER "3.8.0"
 
 #define D2R 0.017453292f
 #define R2D 57.29578f
@@ -15,18 +15,20 @@
 #define MAXP 60000
 #define MAXL 200000
 #define MAXS 500
-#define NM 6
+#define NM 9
 
 /* tema preto e azul */
 static const Color BG={6,8,12,255},SIDE={10,13,19,255},PANEL={13,17,24,255},CARD={18,24,34,255},LINEC={30,40,56,255},
  INK={230,237,243,255},MUTE={125,140,160,255},BLU={47,129,247,255},BLU2={124,196,255,255},BAD={255,128,128,255},FIELD={8,11,16,255};
 static const Color XPAL[8]={{0,229,255,255},{255,255,255,255},{50,250,50,255},{250,250,50,255},{255,61,245,255},{250,50,50,255},{124,196,255,255},{47,129,247,255}};
 /* ids salvos: 0 grid 1 six 2 micro 3 track 4 microgrid 5 headshot */
-static const char*MNAME[NM]={"Gridshot","Sixshot","Microshot","Tracking","Microgrid","Headshot"};
-static const char*MTAG[NM]={"Flick e velocidade","Flick com precisão","Microajuste","Rastreio","Micro click","Linha da cabeça"};
+static const char*MNAME[NM]={"Gridshot","Sixshot","Microshot","Tracking","Microgrid","Headshot","Movshot","Flick 180","Switch"};
+static const char*MTAG[NM]={"Flick e velocidade","Flick com precisão","Microajuste","Rastreio","Micro click","Linha da cabeça","Clique em movimento","Flick largo","Troca de alvo"};
 static const char*MDESC[NM]={"3 alvos numa grade 5x5. Mate o mais rápido possível.","6 alvos espalhados. Velocidade sem errar.","Alvo minúsculo perto da mira. Ajuste fino.",
- "Alvo em strafe. Segure a mira em cima.","3 alvos pequenos e colados. Matou um, nasce outro.","Boneco na altura da cabeça. Flick só na horizontal."};
-static const int ORD[NM]={0,1,4,2,5,3};
+ "Alvo em strafe. Segure a mira em cima.","3 alvos pequenos e colados. Matou um, nasce outro.","Boneco na altura da cabeça. Flick só na horizontal.",
+ "4 alvos andando pela parede. Clique neles em movimento.","Um alvo por vez, até 90° pros lados. Vire e clique.","3 alvos andando. Segure o tiro em cima até cair e troque."};
+static const int ORD[NM]={0,1,7,4,2,6,5,3,8};
+static const char*MABB[NM]={"G","6","m","T","mg","H","mv","180","sw"};
 
 typedef struct{float sens;int dpi;int xr,xg,xb,xa;float xl,xw,xgap;int xref,xo,xd,xt,fps,rest;}Cfg;
 typedef struct{long long t;int id,mode;float sens,score,acc,f,conf,ttk;int kills;float tp;int sig;}Sess;
@@ -40,7 +42,7 @@ static Adv A={0};
 static Change CH[20];static int nch;
 static PlRun PR[20];static int npr;
 static TRec TR[30];static int ntr;static long long lockUntil,decidedT;
-static int best[NM]={-1,-1,-1,-1,-1,-1};
+static int best[NM]={-1,-1,-1,-1,-1,-1,-1,-1,-1};
 static char cfgPath[1024];
 
 static void SaveCfg(void){FILE*f=fopen(cfgPath,"w");if(!f)return;
@@ -57,7 +59,7 @@ static void LoadCfg(void){FILE*f=fopen(cfgPath,"r");if(!f){A.baseSens=C.sens;ret
  while(fgets(ln,sizeof ln,f)){char tag[16];if(sscanf(ln,"%15s",tag)!=1)continue;const char*r=ln+strlen(tag);
   if(!strcmp(tag,"cfg3"))sscanf(r,"%f %d %d %d %d %d %f %f %f %d %d %d %d %d %d",&C.sens,&C.dpi,&C.xr,&C.xg,&C.xb,&C.xa,&C.xl,&C.xw,&C.xgap,&C.xref,&C.xo,&C.xd,&C.xt,&C.fps,&C.rest);
   else if(!strcmp(tag,"cfg"))sscanf(r,"%f %d",&C.sens,&C.dpi);
-  else if(!strcmp(tag,"best"))sscanf(r,"%d %d %d %d %d %d",&best[0],&best[1],&best[2],&best[3],&best[4],&best[5]);
+  else if(!strcmp(tag,"best")){const char*p=r;for(int i=0;i<NM;i++){int o2=0;if(sscanf(p,"%d%n",&best[i],&o2)<1)break;p+=o2;}}
   else if(!strcmp(tag,"adv"))sscanf(r,"%d %f %f %f %d %d %d %d %d %f %f %f %d",&A.phase,&A.baseSens,&A.trialSens,&A.sugSens,&A.baseStart,&A.trialStart,&A.cooldown,&A.lastDir,&A.lastKept,&A.vPerf,&A.vCalB,&A.vCalT,&totalS);
   else if(!strcmp(tag,"ch")&&nch<20){if(sscanf(r,"%lld %f %f %f %d",&CH[nch].t,&CH[nch].from,&CH[nch].to,&CH[nch].perf,&CH[nch].kept)==5)nch++;}
   else if(!strcmp(tag,"pl")&&npr<20){PR[npr].tot=24;if(sscanf(r,"%lld %d %f %d",&PR[npr].t,&PR[npr].done,&PR[npr].min,&PR[npr].tot)>=3){if(PR[npr].tot<1||PR[npr].tot>24)PR[npr].tot=24;npr++;}}
@@ -180,7 +182,7 @@ static void DrawX(float cx,float cy,float s,float zoom){
 enum{S_MENU,S_COUNT,S_PLAY,S_PAUSE,S_RESULT,S_PLDONE,S_TESTDONE,S_REST};
 static int state=S_MENU,mode=0,quit=0,page=0,progMode=0,progView=0;
 static float yaw=0,pitch=2;
-typedef struct{float y,p,rA,d;int cell;}Tgt;static Tgt tg[8];static int nt;
+typedef struct{float y,p,rA,d;int cell;float vy,vp,hp,tn;}Tgt;static Tgt tg[8];static int nt;
 typedef struct{double t;float x,y;}PS;static PS path[MAXP];static int np;
 typedef struct{float e;int over,under,corr;}Flick;static Flick fl[4000];static int nfl;
 static double tLeft,tCount,lastHit,onTime,totTime,startT,trev,sumVC,sumVT;static int hits,shots,skipF,bodyShots;static float pitchDev;
@@ -200,10 +202,29 @@ static void SpawnGrid(int skip){int used[25]={0};for(int i=0;i<nt;i++)if(tg[i].c
 static void SpawnSix(void){float y,p;int ok,n=0;do{y=(Rnd()*2-1)*20;p=-6+Rnd()*18;ok=hypotf(yaw-y,pitch-p)>3;for(int i=0;i<nt;i++)if(hypotf(tg[i].y-y,tg[i].p-p)<5)ok=0;}while(!ok&&++n<60);AddT(y,p,1.1f,-1,RDIST);}
 static void SpawnMicro(void){float a=Rnd()*6.2832f,d=1.6f+Rnd()*3.6f,y=yaw+cosf(a)*d,p=pitch+sinf(a)*d;if(fabsf(y)>18)y=yaw-cosf(a)*d;if(p<-6||p>12)p=pitch-sinf(a)*d;AddT(y,p,.55f,-1,RDIST);}
 static void SpawnHead(void){float y;int n=0;do y=(Rnd()*2-1)*30;while(fabsf(y-yaw)<8&&++n<50);float d=14+Rnd()*12;AddT(y,0,atanf(HEADR/d)*R2D,-1,d);}
+/* Movshot: 4 alvos andando pela parede, quicam nas bordas e mudam de direção de vez em quando */
+static void MovVel(Tgt*t){float a=Rnd()*6.2832f,s=6+Rnd()*10;t->vy=cosf(a)*s;t->vp=sinf(a)*s*.6f;t->tn=.6f+Rnd()*1.2f;}
+static void SpawnMov(void){float y,p;int ok,n=0;do{y=(Rnd()*2-1)*18;p=-4+Rnd()*15;ok=hypotf(yaw-y,pitch-p)>3;for(int i=0;i<nt;i++)if(hypotf(tg[i].y-y,tg[i].p-p)<4)ok=0;}while(!ok&&++n<60);
+ AddT(y,p,1.0f,-1,RDIST);MovVel(&tg[nt-1]);}
+static void StepMov(float dt){for(int i=0;i<nt;i++){Tgt*t=&tg[i];t->y+=t->vy*dt;t->p+=t->vp*dt;t->tn-=dt;
+ if(t->y>20){t->y=20;t->vy=-fabsf(t->vy);}if(t->y<-20){t->y=-20;t->vy=fabsf(t->vy);}if(t->p>13){t->p=13;t->vp=-fabsf(t->vp);}if(t->p<-5){t->p=-5;t->vp=fabsf(t->vp);}
+ if(t->tn<=0)MovVel(t);}}
+/* Flick 180: um alvo por vez em até 90° pros lados, longe de onde a mira está */
+static void SpawnWide(void){float y;int n=0;do y=(Rnd()*2-1)*90;while(fabsf(y-yaw)<25&&++n<50);AddT(y,-3+Rnd()*13,1.3f,-1,RDIST);}
+/* Switch: 3 alvos em strafe; segurar o tiro em cima tira vida (0,55 s); caiu, nasce outro */
+static int swOn=-1;
+static void SwVel(Tgt*t){t->vy=(15+Rnd()*15)*(rand()%2?1:-1);t->tn=.5f+Rnd()*.9f;}
+static void SpawnSw(void){float y,p;int ok,n=0;do{y=(Rnd()*2-1)*20;p=Rnd()*8;ok=fabsf(yaw-y)>4;for(int i=0;i<nt;i++)if(fabsf(tg[i].y-y)<8)ok=0;}while(!ok&&++n<60);
+ AddT(y,p,1.2f,-1,RDIST);Tgt*t=&tg[nt-1];SwVel(t);t->hp=.55f;}
+static void StepSwitch(float dt,double now){int fire=IsMouseButtonDown(MOUSE_BUTTON_LEFT);swOn=-1;
+ for(int i=0;i<nt;i++){Tgt*t=&tg[i];t->tn-=dt;if(t->tn<=0||fabsf(t->y+t->vy*dt)>22){t->vy=-t->vy;t->tn=.5f+Rnd()*.9f;}t->y+=t->vy*dt;
+  if(swOn<0&&Ang(yaw,pitch,t->y,t->p)<=t->rA)swOn=i;}
+ if(fire){totTime+=dt;if(swOn>=0){onTime+=dt;Tgt*t=&tg[swOn];t->hp-=dt;
+  if(t->hp<=0){hits++;if(nttk<4000)ttk[nttk++]=(float)((now-lastHit)*1000);lastHit=now;if(audioOK)PlaySound(sHit);tg[swOn]=tg[--nt];SpawnSw();swOn=-1;}}}}
 static void ResetPath(void){np=0;path[np++]=(PS){GetTime(),yaw,pitch};}
 static void Setup(void){nt=0;yaw=0;pitch=mode==5?0:2;hits=shots=0;nttk=0;nfl=0;onTime=totTime=0;tLeft=blockDur;nshot=0;on8=tot8=0;nlead=0;sumVC=sumVT=0;trev=-1;prevYawT=0;bodyShots=0;pitchDev=0;
  if(mode==0||mode==4)for(int i=0;i<3;i++)SpawnGrid(-1);else if(mode==1)for(int i=0;i<6;i++)SpawnSix();else if(mode==2)AddT(3,4,.55f,-1,RDIST);
- else if(mode==5)SpawnHead();else{AddT(0,3,2.0f,-1,RDIST);tv=24;tdir=1;tnext=1.0f;tpy=0;}ResetPath();}
+ else if(mode==5)SpawnHead();else if(mode==6)for(int i=0;i<4;i++)SpawnMov();else if(mode==7)SpawnWide();else if(mode==8)for(int i=0;i<3;i++)SpawnSw();else{AddT(0,3,2.0f,-1,RDIST);tv=24;tdir=1;tnext=1.0f;tpy=0;}ResetPath();}
 
 /* onde o primeiro movimento (balístico) parou em relação ao alvo */
 static void AnalyzeFlick(float tx,float ty,float r){
@@ -228,7 +249,7 @@ static void Shoot(void){shots++;int bi=-1;float bd=1e9f;
   if(D>.3f){float ux=dx/D,uy=dy/D;shA[nshot]=(yaw-sx)*ux+(pitch-sy)*uy;shE[nshot]=(yaw-tx)*ux+(pitch-ty)*uy;shT[nshot]=(float)(GetTime()-path[0].t);if(shT[nshot]>.05f&&shT[nshot]<5)nshot++;}}
  ResetPath();if(mode==5)pitchDev+=fabsf(pitch);
  if(bi>=0&&bd<=tg[bi].rA){hits++;double now=GetTime();if(nttk<4000)ttk[nttk++]=(float)((now-lastHit)*1000);lastHit=now;if(audioOK)PlaySound(sHit);
-  int cell=tg[bi].cell;tg[bi]=tg[--nt];if(mode==0||mode==4)SpawnGrid(cell);else if(mode==1)SpawnSix();else if(mode==5)SpawnHead();else SpawnMicro();}
+  int cell=tg[bi].cell;tg[bi]=tg[--nt];if(mode==0||mode==4)SpawnGrid(cell);else if(mode==1)SpawnSix();else if(mode==5)SpawnHead();else if(mode==6)SpawnMov();else if(mode==7)SpawnWide();else SpawnMicro();}
  else{if(mode==5&&bi>=0&&OnBody(&tg[bi]))bodyShots++;if(audioOK)PlaySound(sMiss);}}
 static void StepTrack(float dt,double now){Tgt*t=&tg[0];tnext-=dt;
  if(tnext<=0||fabsf(t->y+tv*tdir*dt)>24){tdir=-tdir;tv=16+Rnd()*22;tnext=.6f+Rnd()*1.2f;trev=now;}
@@ -248,8 +269,8 @@ typedef struct{const char*tag;int n;int ex[24];int bs[7];}PlDef;
 static const PlDef PLS[4]={
  {"Super rápido",4,{0,5,4,3},{0,1,2,3,4,4,4}},
  {"Rápido",8,{0,3, 1,5, 4,2, 3, 5},{0,2,4,6,7,7,8}},
- {"Médio",12,{0,3,0, 5,1,5, 4,2,4, 3, 5,2},{0,3,6,9,10,10,12}},
- {"Completo",24,{0,3,0,5, 1,5,1,0, 4,2,4,2, 3,3, 1,5,4,0,2,5,3,1, 5,4},{0,4,8,12,14,22,24}}};
+ {"Médio",12,{0,3,0, 5,7,1, 4,2,4, 3, 6,8},{0,3,6,9,10,12,12}},
+ {"Completo",24,{0,3,0,5, 1,7,1,0, 4,2,4,2, 3,8, 6,5,7,0,2,6,3,1, 5,4},{0,4,8,12,14,22,24}}};
 static int plCur=0;
 #define PLN (PLS[plCur].n)
 #define PL (PLS[plCur].ex)
@@ -357,7 +378,7 @@ static void Finish(void){
   else snprintf(rWhy,256,"Mira acompanhando bem o alvo.");
   score=pct;rN=3;snprintf(rStat[0],48,"%d%%",(int)roundf(pct));strcpy(rLab[0],"na mira");snprintf(rStat[1],48,"%d%%",(int)(g*100));strcpy(rLab[1],"vel. mira / alvo");
   snprintf(rStat[2],48,"%+d ms",(int)ld);strcpy(rLab[2],"adiantado / atrasado");}
- else{acc=shots?(float)hits/shots:0;score=roundf(hits*100*powf(acc,1.5f));int ov=0,un=0;float corr=0,me=0;
+ else{acc=mode==8?(totTime>0?(float)(onTime/totTime):0):(shots?(float)hits/shots:0);score=roundf(hits*100*powf(acc,1.5f));int ov=0,un=0;float corr=0,me=0;
   static float es[4000];for(int i=0;i<nfl;i++){es[i]=fl[i].e;ov+=fl[i].over;un+=fl[i].under;corr+=fl[i].corr;}
   if(nfl){qsort(es,nfl,sizeof(float),cmpf);int k=nfl/10,c=0;for(int i=k;i<nfl-k;i++){me+=es[i];c++;}me/=c?c:1;corr/=nfl;}
   if(nfl>=8){f=fmaxf(.85f,fminf(1.15f,1/(1+.6f*me)));conf=fminf(1,nfl/30.f);float ovs=(float)ov/nfl,uns=(float)un/nfl;sig=ovs>=.45f?1:((uns>=.8f&&ovs<=.1f)?-1:0);}
@@ -368,6 +389,7 @@ static void Finish(void){
   snprintf(rStat[2],48,"%d%%",(int)(acc*100));strcpy(rLab[2],"precisão");snprintf(rStat[3],48,"%.2f",hits/60.f);strcpy(rLab[3],"kills/s");
   if(nttk>1)snprintf(rStat[4],48,"%d ms",(int)med);else strcpy(rStat[4],"-");strcpy(rLab[4],"tempo por kill");
   if(mode==5){snprintf(rStat[5],48,"%d · %.1f°",bodyShots,shots?pitchDev/shots:0);strcpy(rLab[5],"tiros no corpo · desvio vertical");}
+  else if(mode==8){snprintf(rStat[5],48,"%.0f s",totTime);strcpy(rLab[5],"tempo atirando");snprintf(rWhy,256,"Em cima do alvo durante %d%% do tempo em que segurou o tiro.",(int)(acc*100));}
   else{snprintf(rStat[5],48,"%.2f",corr);strcpy(rLab[5],"correções/alvo");}}
  float avg=ModeAvg(mode,10,0);
  if(avg>0){float d=(score/avg-1)*100;if(fabsf(d)<.5f){snprintf(rCmp,120,"Na sua média das últimas 10.");rCmpCol=MUTE;}else{snprintf(rCmp,120,"%+.0f%% vs sua média das últimas 10",d);rCmpCol=d>=0?BLU2:BAD;}}
@@ -476,17 +498,17 @@ static void SensChart(Rectangle r,int m){
 static void H1(const char*t,const char*sub,float x,float y){Txt(t,x,y,44*U,INK);if(sub)Txt(sub,x,y+56*U,21*U,MUTE);}
 static void PageTrain(float x,float y,float w,float h){
  H1("Treinar","60 segundos por exercício. Esc pausa.",x,y);y+=110*U;
- float cw=(w-40*U)/3,chh=(h-110*U-150*U-40*U)/2;if(chh>330*U)chh=330*U;
+ int rows=(NM+2)/3;float cw=(w-40*U)/3,chh=(h-110*U-150*U-rows*20*U)/rows;if(chh>330*U)chh=330*U;
  for(int k=0;k<NM;k++){int i=ORD[k];Rectangle r={x+(k%3)*(cw+20*U),y+(k/3)*(chh+20*U),cw,chh};bool hv=CheckCollisionPointRec(M,r);
   DrawRectangleRounded(r,.06f,8,hv?ColorBrightness(CARD,.08f):CARD);DrawRectangleRoundedLinesEx(r,.06f,8,1.5f*U,hv?BLU:LINEC);
-  Txt(MTAG[i],r.x+22*U,r.y+18*U,19*U,BLU2);Txt(MNAME[i],r.x+22*U,r.y+44*U,36*U,INK);Wrap(MDESC[i],r.x+22*U,r.y+92*U,r.width-44*U,19*U,MUTE);
+  Txt(MTAG[i],r.x+22*U,r.y+16*U,18*U,BLU2);Txt(MNAME[i],r.x+22*U,r.y+40*U,34*U,INK);Wrap(MDESC[i],r.x+22*U,r.y+84*U,r.width-44*U,18*U,MUTE);
   float last=ModeAvg(i,1,0);
   Txt(best[i]>=0?TextFormat("Recorde  %s",ScoreS(i,(float)best[i])):"Sem recorde ainda",r.x+22*U,r.y+r.height-62*U,20*U,INK);
   if(last>=0)Txt(TextFormat("Última  %s",ScoreS(i,last)),r.x+22*U,r.y+r.height-34*U,18*U,MUTE);
-  Spark((Rectangle){r.x+r.width*.55f,r.y+r.height-90*U,r.width*.4f,60*U},i);
+  Spark((Rectangle){r.x+r.width*.55f,r.y+r.height-64*U,r.width*.4f,40*U},i);
   if(hv)Txt("Jogar",r.x+r.width-22*U-TW("Jogar",21*U),r.y+20*U,21*U,BLU2);
   if(hv&&clicked){Go(i);clicked=0;}}
- float sy=y+2*(chh+20*U);Rectangle s={x,sy,w,130*U};Panel(s);char t[200];AlertLine(t,200);int ad=AlertDir();
+ float sy=y+rows*(chh+20*U);Rectangle s={x,sy,w,130*U};Panel(s);char t[200];AlertLine(t,200);int ad=AlertDir();
  Txt("Sensibilidade",s.x+24*U,s.y+20*U,24*U,INK);Txt(TextFormat("%.2f",C.sens),s.x+24*U,s.y+56*U,44*U,INK);
  Wrap(t,s.x+200*U,s.y+24*U,w-460*U,21*U,ad?BLU2:MUTE);
  if(Btn((Rectangle){s.x+w-244*U,s.y+40*U,220*U,52*U},"Teste de sens",ad?BLU:CARD,ad?WHITE:INK,22*U))page=2;}
@@ -506,7 +528,7 @@ static void PagePlay(float x,float y,float w,float h){
  yy+=80*U;float segW=(iw-(PLN-1)*4*U)/PLN;
  for(int i=0;i<PLN;i++){int b=PlBlock(i);Color cc=b==0?(Color){40,70,120,255}:b==1?(Color){47,110,210,255}:b==2?(Color){47,129,247,255}:b==3?(Color){90,160,250,255}:b==4?(Color){124,196,255,255}:(Color){70,100,150,255};
   Rectangle sr={ix+i*(segW+4*U),yy,segW,46*U};DrawRectangleRounded(sr,.25f,6,cc);
-  const char*ab=PL[i]==0?"G":PL[i]==1?"6":PL[i]==2?"m":PL[i]==3?"T":PL[i]==4?"mg":"H";Txt(ab,sr.x+(segW-TW(ab,17*U))/2,sr.y+14*U,17*U,BG);}
+  const char*ab=MABB[PL[i]];Txt(ab,sr.x+(segW-TW(ab,17*U))/2,sr.y+14*U,17*U,BG);}
  Txt("G Gridshot · 6 Sixshot · mg Microgrid · m Microshot · H Headshot · T Tracking",ix,yy+56*U,17*U,MUTE);yy+=100*U;
  int nb=0;for(int b=0;b<6;b++)if(PLBS[b+1]>PLBS[b])nb++;
  float bw=(iw-(nb-1)*20*U)/nb;int col=0;
@@ -519,8 +541,8 @@ static void PagePlay(float x,float y,float w,float h){
   Txt(TextFormat("%d/%d exercícios · %.0f min",PR[i].done,PR[i].tot,PR[i].min),x+480*U,ly,20*U,PR[i].done>=PR[i].tot?BLU2:MUTE);ly+=34*U;}}
 static void PageProg(float x,float y,float w,float h){
  H1("Progresso","Recordes, evolução e últimas sessões.",x,y);y+=110*U;
- float cx=x;for(int k=0;k<NM;k++){int i=ORD[k];float bw=TW(MNAME[i],21*U)+36*U;Rectangle r={cx,y,bw,46*U};
-  if(Btn(r,MNAME[i],progMode==i?BLU:CARD,INK,21*U))progMode=i;cx+=bw+10*U;}
+ float cx=x;for(int k=0;k<NM;k++){int i=ORD[k];float bw=TW(MNAME[i],19*U)+26*U;Rectangle r={cx,y,bw,46*U};
+  if(Btn(r,MNAME[i],progMode==i?BLU:CARD,INK,19*U))progMode=i;cx+=bw+8*U;}
  {const char*vl[2]={"Evolução","Por sens"};float rx=x+w;for(int k=1;k>=0;k--){float bw=TW(vl[k],21*U)+36*U;rx-=bw;
   if(Btn((Rectangle){rx,y,bw,46*U},vl[k],progView==k?BLU:CARD,INK,21*U))progView=k;rx-=10*U;}}
  y+=64*U;float lw=w*.68f,rw=w-lw-20*U,chh=420*U;
@@ -649,7 +671,7 @@ static void PageAim(float x,float y,float w,float h){
  ch|=Toggle(ix,yy,"Mostrar FPS no canto",&C.fps);ch|=Toggle(ix+iw*.5f,yy,"Lembrete de descanso",&C.rest);if(ch)SaveCfg();}
 
 static void FakeData(void){srand(7);long long t0=(long long)time(NULL)-86400*12;
- for(int i=0;i<36;i++){int m=i%NM;float sens=i<20?1.0f:.94f;float base=m==3?55:m==0?7000:m==1?5200:m==4?4300:m==5?3900:3800;float sc=base*(1+i*.012f+(Rnd()-.5f)*.12f);if(m==3)sc=fminf(sc,90);
+ for(int i=0;i<36;i++){int m=i%NM;float sens=i<20?1.0f:.94f;float base=m==3?55:m==0?7000:m==1?5200:m==4?4300:m==5?3900:m==6?4100:m==7?3300:m==8?2600:3800;float sc=base*(1+i*.012f+(Rnd()-.5f)*.12f);if(m==3)sc=fminf(sc,90);
   sc=roundf(sc);PushSess((Sess){t0+i*30000,totalS++,m,i<12?1.06f:sens,sc,m==3?-1:.8f+Rnd()*.15f,i<20?.94f:1.0f,.8f,300,80,m==3?0:(i<12?3.1f:i<20?3.4f:3.55f)*(1+(Rnd()-.5f)*.14f)});if((int)sc>best[m])best[m]=(int)sc;}
  C.sens=.94f;A.baseSens=1.0f;A.baseStart=0;A.trialSens=.94f;A.trialStart=20;A.phase=3;Verdict();
  PushCh((Change){t0+86400*3,1.1f,1.0f,4,1});A.phase=0;
@@ -723,7 +745,7 @@ int main(void){
   if(plOn&&(state==S_COUNT||state==S_PLAY||state==S_RESULT))plElapsed+=dt;
   if(state==S_COUNT){tCount-=dt;if(tCount<=0){RestIdle(now);state=S_PLAY;lastHit=now;startT=now;ResetPath();prevYawT=yaw;}}
   if(state==S_PLAY){tLeft-=dt;rsShort+=dt;rsLong+=dt;rsLastPlay=now;if(np<MAXP)path[np++]=(PS){now,yaw,pitch};
-   if(mode==3)StepTrack(dt,now);else if(clicked)Shoot();
+   if(mode==3)StepTrack(dt,now);else if(mode==8)StepSwitch(dt,now);else{if(mode==6)StepMov(dt);if(clicked)Shoot();}
    if(mode==2&&nt==0)SpawnMicro();
    if(tLeft<=0){Finish();clicked=0;}}
   if(state==S_RESULT&&plOn){plAuto-=dt;if(plAuto<=0||IsKeyPressed(KEY_SPACE)){plIdx++;if(plIdx>=PLN||plElapsed>=PLCAP)EndPl(1);else{int k=RestDue();if(k)StartRest(k,1);else StartMode(PL[plIdx]);}}}
@@ -741,11 +763,11 @@ int main(void){
      for(int k=0;k<6;k++){Vector3 pp={c.x+rt.x*parts[k].ox,parts[k].oy,c.z+rt.z*parts[k].ox};DrawModelEx(box,pp,(Vector3){0,1,0},ang,(Vector3){parts[k].w,parts[k].h,parts[k].dp},bc);}}}
    SetShaderValue(sh,gridLoc,&zero,SHADER_UNIFORM_INT);
    if(state==S_COUNT||state==S_PLAY||state==S_PAUSE)for(int i=0;i<nt;i++){Vector3 p=Dir(tg[i].y,tg[i].p);float r=tg[i].d*tanf(tg[i].rA*D2R);
-    DrawModelEx(ball,(Vector3){p.x*tg[i].d,p.y*tg[i].d,p.z*tg[i].d},(Vector3){0,1,0},0,(Vector3){r,r,r},(mode==3&&onT)?(Color){150,215,255,255}:(Color){40,130,255,255});}
+    DrawModelEx(ball,(Vector3){p.x*tg[i].d,p.y*tg[i].d,p.z*tg[i].d},(Vector3){0,1,0},0,(Vector3){r,r,r},((mode==3&&onT)||(mode==8&&i==swOn))?(Color){150,215,255,255}:(Color){40,130,255,255});}
    EndMode3D();}
   if(state==S_COUNT||state==S_PLAY){DrawX(floorf(sw/2.f),floorf(shh/2.f),shh/(float)C.xref,1);
    float fz=34*U;const char*a=TextFormat("%.1f",tLeft>0?tLeft:0);const char*b;const char*c="";
-   if(mode==3)b=TextFormat("%d%% na mira",totTime>0?(int)(onTime/totTime*100):0);else{b=TextFormat("%d kills",hits);c=shots?TextFormat("%d%%",hits*100/shots):"-";}
+   if(mode==3)b=TextFormat("%d%% na mira",totTime>0?(int)(onTime/totTime*100):0);else{b=TextFormat("%d kills",hits);c=mode==8?(totTime>0?TextFormat("%d%%",(int)(onTime/totTime*100)):"-"):shots?TextFormat("%d%%",hits*100/shots):"-";}
    float x=sw/2.f-200*U;Txt(a,x,16*U,fz,INK);Txt(b,x+130*U,16*U,fz,INK);Txt(c,x+340*U,16*U,fz,MUTE);
    if(plOn)Txt(TextFormat("Treino de %d min · %d/%d · %s · %02d:%02d",PLMIN(PLN),plIdx+1,PLN,PLB[PlBlock(plIdx)],(int)plElapsed/60,(int)plElapsed%60),24*U,16*U,20*U,BLU2);
    if(testOn)Txt(tIdx<0?"Teste de sens · aquecimento (sua sens)":TextFormat("Teste de sens · bloco %d/8 · %s",tIdx+1,TLabel(tIdx)),24*U,16*U,20*U,BLU2);
@@ -880,6 +902,16 @@ int main(void){
    if(frameN==80)TakeScreenshot("x_rest.png");
    if(frameN==81){StartRest(2,1);plOn=1;plCur=3;plIdx=12;rsLeft=0;}
    if(frameN==84)TakeScreenshot("x_rest_long.png");
-   if(frameN==85)break;}
+   if(frameN==85){state=S_MENU;plOn=0;page=0;}
+   if(frameN==88)TakeScreenshot("x_train9.png");
+   if(frameN==89){mode=6;Setup();state=S_PLAY;tLeft=42;}
+   if(frameN==100)TakeScreenshot("x_movshot.png");
+   if(frameN==101){mode=8;Setup();state=S_PLAY;tLeft=42;}
+   if(frameN==104)TakeScreenshot("x_switch.png");
+   if(frameN==105){mode=7;Setup();yaw=tg[0].y-6;state=S_PLAY;}
+   if(frameN==108)TakeScreenshot("x_flick180.png");
+   if(frameN==109){state=S_MENU;page=3;progMode=6;progView=0;}
+   if(frameN==112)TakeScreenshot("x_prog9.png");
+   if(frameN==113)break;}
  }
  if(!test)SaveCfg();CloseWindow();return 0;}

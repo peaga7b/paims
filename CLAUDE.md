@@ -10,11 +10,11 @@ Este arquivo existe para continuar o trabalho em outra sessão do Claude (ex.: C
 - Não fazer perguntas desnecessárias: decidir e seguir.
 - Toda mudança vira versão nova publicada aqui. Ele não quer baixar zip na mão.
 
-## Estado atual (v3.7.0)
+## Estado atual (v3.8.0)
 
 | Área | O que tem |
 | --- | --- |
-| Modos | Gridshot, Sixshot, Microgrid, Microshot, Headshot (boneco na altura da cabeça, só horizontal), Tracking. 60 s cada. |
+| Modos | Gridshot, Sixshot, Flick 180, Microgrid, Microshot, Movshot, Headshot (boneco na altura da cabeça, só horizontal), Tracking, Switch. 60 s cada. Os 3 da 3.8.0 cobrem mecânicas de cenários populares do KovaaK's que faltavam (nomes próprios, sem copiar cenário): Movshot = clique em alvo andando (tipo Pasu): 4 alvos de 1,0°, 6–16 °/s, quicam na área ±20° x −5..13°; Flick 180 = um alvo de 1,3° por vez a até ±90° de yaw, sempre ≥25° da mira; Switch = troca de alvo (tipo voxTargetSwitch): 3 alvos de 1,2° em strafe 15–30 °/s, segurar o botão em cima tira 0,55 s de vida, precisão = tempo em cima / tempo atirando, sem leitura de sens nem throughput. |
 | Mira | Personalizável (cor, tamanho, espessura, espaço, opacidade, ponto, contorno, estilo T). Importa código de mira do CS2 colado da área de transferência. |
 | Sensibilidade | Igual ao CS2: 0,022° por count, FOV vertical 73,74° (90 em 4:3). Raw input, FPS sem limite. |
 | Janela | Abre em tela cheia sem borda (Alt+Tab funciona; perder o foco pausa). F11 ou Alt+Enter alterna pra janela 1280x720 (`ToggleBorderlessWindowed`). Até a 3.3.0 era tela cheia exclusiva e o Alt+Tab não funcionava. |
@@ -78,7 +78,7 @@ Arquivo `paims.cfg` ao lado do .exe (texto, uma linha por registro). Na primeira
 | `lock` | trava de adaptação até (data) e último teste decidido |
 | `adv` | legado da v2, ignorado (A.phase forçado a 0) |
 
-IDs de modo (salvos no arquivo, não mudar): 0 Gridshot, 1 Sixshot, 2 Microshot, 3 Tracking, 4 Microgrid, 5 Headshot. Ordem de exibição: `ORD = {0,1,4,2,5,3}`.
+IDs de modo (salvos no arquivo, não mudar): 0 Gridshot, 1 Sixshot, 2 Microshot, 3 Tracking, 4 Microgrid, 5 Headshot, 6 Movshot, 7 Flick 180, 8 Switch. Ordem de exibição: `ORD = {0,1,7,4,2,6,5,3,8}`. A linha `best` tem um valor por modo (lida em laço; arquivos antigos têm 6). Playlists de 15 e 30 min usam os modos novos; o Teste de sens continua só com Microgrid, Sixshot, Headshot e Tracking.
 
 ## Como a sens é analisada
 
